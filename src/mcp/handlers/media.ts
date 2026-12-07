@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import type { LineProtocolService } from '../../line/core/service.js'
 import {
   fetchLineMessageImage,
@@ -62,6 +65,7 @@ export async function handleGetMessageMedia(
     messageId: string
     preview?: boolean
     asImage?: boolean
+    fileOutput?: boolean
   },
 ) {
   if (!args.chatId || !args.messageId) {
@@ -89,6 +93,19 @@ export async function handleGetMessageMedia(
         args.preview ?? false,
       )
     const mediaType = resolveLineMediaType(contentType)
+    if (args.fileOutput) {
+      const directory = await mkdtemp(join(tmpdir(), 'yomi-media-'))
+      const filePath = join(directory, 'payload')
+      await writeFile(filePath, bytes, { mode: 0o600 })
+      return {
+        content: [
+          {
+            type: 'resource' as const,
+            resource: { blob: '', mimeType, uri: `file://${filePath}` },
+          },
+        ],
+      }
+    }
     const data = bytes.toString('base64')
     if (mediaType === 'image') {
       return { content: [{ type: 'image' as const, data, mimeType }] }

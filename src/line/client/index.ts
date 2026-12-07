@@ -40,6 +40,7 @@ import { sendRequest } from './transport.js'
 
 const TALK_EXCEPTION_CODE_NAMES: Record<number, string> = {
   5: 'NOT_FOUND',
+  35: 'ABUSE_BLOCK',
 }
 const LINE_AUTH_INVALIDATED_PATTERN =
   /V3_TOKEN_CLIENT_LOGGED_OUT|LOGGED_OUT|DIVESTED/i
@@ -105,7 +106,7 @@ function getLineClientLog(client: any) {
  * @param exception - Decoded thrift exception struct from field 1
  * @returns Normalized code/message/rawCode tuple
  */
-function normalizeTalkException(exception: Record<number, unknown>) {
+export function normalizeTalkException(exception: Record<number, unknown>) {
   const rawCode = exception?.[1]
   const numericCode =
     typeof rawCode === 'number'

@@ -142,6 +142,11 @@ export const TOOLS: Tool[] = [
           description:
             'If true and the attachment is a PDF, convert the first page to a PNG image and return it as MCP image content instead of a resource blob.',
         },
+        fileOutput: {
+          type: 'boolean',
+          description:
+            'If true, write the media bytes to a temporary file instead of returning base64 data. Returns the file path in the resource URI. Use for large files that exceed the MCP stdio 16 MiB message boundary.',
+        },
       },
       required: ['chat_id', 'message_id'],
     },
