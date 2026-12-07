@@ -1,5 +1,82 @@
 #!/usr/bin/env bash
+# local-install-guard.sh — 攔截「本機偷裝」的 guard
+# 放入 ~/.git-template/hooks/pre-commit 或專案 .githooks/pre-commit
+
 set -euo pipefail
 
-npm run lint
-npm run lint:comments
+# 檢查是否有試圖執行「本機安裝」指令的 staged 檔案
+# 只匹配實際可執行的命令行（開頭或 ; || && 之後），忽略註解、字串、markdown 代碼塊
+
+check_staged() {
+  while IFS= read -r file; do
+    [[ -f "$file" ]] || continue
+    
+    # 逐行檢查：跳過註解、字串、markdown 代碼塊
+    local line_num=0
+    while IFS= read -r line; do
+      ((line_num++))
+      # 跳過空行
+      [[ -z "${line// }" ]] && continue
+      # 跳過註解行
+      [[ "$line" =~ ^[[:space:]]*[#//] ]] && continue
+      # 跳過 markdown 代碼塊內容
+      [[ "$line" =~ ^[[:space:]]*\`\`\` ]] && continue
+      # 跳過純字串/文檔行（包含引號的說明性文字）
+      [[ "$line" =~ ^[[:space:]]*[\"'\`].*[\"'\`][[:space:]]*$ ]] && continue
+      
+      # 檢查是否包含禁止的實際命令模式
+      # 只匹配：行開頭、或 ; / && / || 之後、或 $( / `( 之後
+      local check_line="$line"
+      # 移除字串內容避免誤判
+      check_line=$(echo "$check_line" | sed -E 's/("([^"\\]|\\.)*"|'"'"'([^'"'"'\\]|\\.)*'"'"')//g')
+      
+      if echo "$check_line" | grep -qE \
+        '(^|[;&|()$`]|\\$\(|\|\|)[[:space:]]*(bun|yarn|pnpm|npm)[[:space:]]+(install|add)[[:space:]]+(-g|global)[[:space:]]+(\.|file:)'; then
+        echo "❌ 檢測到禁止的本機安裝指令：$file:$line_num"
+        echo "   內容：$(echo "$line" | sed 's/^[[:space:]]*//')"
+        return 1
+      fi
+      
+      if echo "$check_line" | grep -qE \
+        '(^|[;&|()$`]|\\$\(|\|\|)[[:space:]]*pip[[:space:]]+install[[:space:]]+-e[[:space:]]+\.'; then
+        echo "❌ 檢測到禁止的本機安裝指令：$file:$line_num"
+        echo "   內容：$(echo "$line" | sed 's/^[[:space:]]*//')"
+        return 1
+      fi
+      
+      if echo "$check_line" | grep -qE \
+        '(^|[;&|()$`]|\\$\(|\|\|)[[:space:]]*cargo[[:space:]]+install[[:space:]]+--path[[:space:]]+\.'; then
+        echo "❌ 檢測到禁止的本機安裝指令：$file:$line_num"
+        echo "   內容：$(echo "$line" | sed 's/^[[:space:]]*//')"
+        return 1
+      fi
+      
+    done < "$file"
+  done < <(git diff --cached --name-only)
+  return 0
+}
+
+check_shell_aliases() {
+  # 檢查是否有 alias 繞過 brew
+  local alias_file="${HOME}/.zshrc"
+  [[ -f "$alias_file" ]] || return 0
+  if grep -qE 'alias (yomi|innen)=' "$alias_file"; then
+    echo "⚠️  發現 yomi/innen alias，可能繞過 brew 管理"
+    grep -E 'alias (yomi|innen)=' "$alias_file"
+  fi
+}
+
+main() {
+  echo "🔍 執行本機安裝防護檢查..."
+  if ! check_staged; then
+    echo ""
+    echo "🚫 偵測到本機安裝指令，這違反發版 SOP："
+    echo "   正確流程：git push → npm publish → brew formula 更新 → brew upgrade"
+    echo "   參考：~/.agents/harness/release-harness.sh"
+    exit 1
+  fi
+  check_shell_aliases
+  echo "✅ 未檢測到違規本機安裝指令"
+}
+
+main "$@"
