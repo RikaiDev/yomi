@@ -151,15 +151,37 @@ export async function cliLogin(argv: string[]): Promise<number> {
       )
       const result = await new Promise<PwlessLoginResult>((resolve, reject) => {
         service.on('qrCreated', async (url: string) => {
-          // The empirically-working renderer: dynamic import of
-          // qrcode-terminal. Bare require() does not exist in ESM output —
-          // that is why an earlier attempt printed no QR at all.
-          console.log(`[Yomi] QR URL:\n${url}`)
-          const mod = await import('qrcode-terminal')
-          const renderer = (mod as any).default ?? mod
-          renderer.generate(url, { small: true }, (ascii: string) => {
-            console.log(ascii)
+          // 1. Compact terminal QR (EC-L — the ASCII floor is ~24 lines for
+          // this payload; always visible as text).
+          const QR = (await import('qrcode')).default
+          const terminalQr = await QR.toString(url, {
+            type: 'terminal',
+            errorCorrectionLevel: 'L',
+            small: true,
+            margin: 0,
           })
+          console.log(terminalQr)
+
+          // 2. PNG opened in the OS image viewer — the primary scan target:
+          // size-controlled (240px), fits ANY screen, unaffected by terminal
+          // width/height limits.
+          try {
+            const { tmpdir } = await import('node:os')
+            const { execSync } = await import('node:child_process')
+            const pngPath = `${tmpdir()}/yomi-login-qr.png`
+            await QR.toFile(pngPath, url, { width: 240, margin: 2 })
+            if (process.platform === 'darwin') {
+              execSync(`open ${JSON.stringify(pngPath)}`, { timeout: 5000 })
+            } else if (process.platform === 'linux') {
+              execSync(`xdg-open ${JSON.stringify(pngPath)}`, { timeout: 5000 })
+            }
+            console.log(`[Yomi] A larger QR also opened in your image viewer (${pngPath}).`)
+          } catch (error: any) {
+            console.log(`[Yomi] (image viewer unavailable: ${error?.message ?? error})`)
+          }
+
+          // 3. The URL for copy-to-phone.
+          console.log(`[Yomi] QR URL: ${url}`)
         })
         service.on('pinCreated', (pin: string) => {
           console.log(`[Yomi] PIN: ${pin}`)
