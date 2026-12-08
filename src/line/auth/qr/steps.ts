@@ -43,10 +43,11 @@ function readField(
  * Detect a Thrift application-error reply.
  *
  * Error replies ride field 1 as an exception struct (`{1: code, 2: message}`)
- * with HTTP 200 — the probe against the live server confirmed the shape
- * (`{"1":{"1":100,"2":"QRコードの有効期限が切れました…"}}`). A success reply
- * carries the result struct at field 0 instead, so the two are told apart by
- * where the payload sits.
+ * with HTTP 200 — confirmed by a probe against the live server (the probe's
+ * createQrCodeForSecure came back as an error reply of exactly this shape,
+ * code 100 with a transient server-error message). A success reply carries
+ * the result struct at field 0 instead, so the two are told apart by where
+ * the payload sits.
  */
 function replyError(result: any): { code: number; message: string } | null {
   const fields = result?.fields as Record<string, any> | undefined
