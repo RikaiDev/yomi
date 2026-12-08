@@ -152,15 +152,17 @@ export async function cliLogin(argv: string[]): Promise<number> {
       )
       const result = await new Promise<PwlessLoginResult>((resolve, reject) => {
         service.on('qrCreated', async (url: string) => {
-          // Generate the PNG once — every renderer below consumes it.
+          // Generate the PNG once — both renderers consume it.
           const QR = (await import('qrcode')).default
           const { tmpdir } = await import('node:os')
           const pngPath = `${tmpdir()}/yomi-login-qr.png`
           await QR.toFile(pngPath, url, { width: 280, margin: 2 })
 
-          // Primary: print the QR INLINE in the terminal via the Kitty
-          // graphics protocol (Ghostty and Kitty) — the QR renders in place
-          // at a controlled size, exactly where the command was run.
+          // Primary: inline image via the Kitty graphics protocol (Ghostty,
+          // Kitty) — 16x16 cells, fitting a short terminal viewport. The
+          // ANSI art CANNOT go below ~25 rows (the module count halves at
+          // best with half/quadrant blocks); the inline image is the only
+          // renderer whose height is decoupled from the QR module count.
           const term = process.env.TERM_PROGRAM ?? ''
           if (term === 'ghostty' || term === 'kitty') {
             const b64 = readFileSync(pngPath).toString('base64')
@@ -168,7 +170,7 @@ export async function cliLogin(argv: string[]): Promise<number> {
             for (let i = 0; i < b64.length; i += 4096) {
               const chunk = b64.slice(i, i + 4096)
               const isLast = i + 4096 >= b64.length
-              const header = i === 0 ? 'f=100,a=T,q=2,c=28,r=28,' : ''
+              const header = i === 0 ? 'f=100,a=T,q=2,c=16,r=16,' : ''
               out += `\x1b_G${header}m=${isLast ? 0 : 1};${chunk}\x1b\\`
             }
             process.stdout.write(out + '\n')
@@ -179,38 +181,53 @@ export async function cliLogin(argv: string[]): Promise<number> {
             return
           }
 
-          // Secondary: PNG in the OS image viewer (size-controlled, never
-          // limited by the terminal width).
-          try {
-            const { execSync } = await import('node:child_process')
-            if (process.platform === 'darwin') {
-              execSync(`open ${JSON.stringify(pngPath)}`, { timeout: 5000 })
-            } else if (process.platform === 'linux') {
-              execSync(`xdg-open ${JSON.stringify(pngPath)}`, { timeout: 5000 })
+          // Fallback: quadrant-block renderer — packs 2x2 QR modules per
+          // character cell (U+2580-259F), HALF the width of the half-block
+          // renderer. Height stays ~25 rows (the ASCII floor).
+          const qr = QR.create(url, { errorCorrectionLevel: 'M' })
+          const size = qr.modules.size
+          const cell = (row: number, col: number): boolean => {
+            if (row < 0 || col < 0 || row >= size || col >= size) return false
+            const m = qr.modules as any
+            return typeof m.get === 'function'
+              ? m.get(row, col)
+              : m.data[row * size + col] !== 0
+          }
+          // Index bits: UL=8, UR=4, LL=2, LR=1 — one glyph per 2x2 group.
+          const glyphs = [
+            ' ',
+            '▗',
+            '▖',
+            '▄',
+            '▝',
+            '▐',
+            '▞',
+            '▟',
+            '▘',
+            '▚',
+            '▌',
+            '▙',
+            '▀',
+            '▜',
+            '▛',
+            '█',
+          ]
+          const QUIET = 2 // modules of quiet zone (visually sufficient on screen)
+          const rows: string[] = []
+          for (let y = -QUIET; y < size + QUIET; y += 2) {
+            let line = ''
+            for (let x = -QUIET; x < size + QUIET; x += 2) {
+              const idx =
+                (cell(y, x) ? 8 : 0) +
+                (cell(y, x + 1) ? 4 : 0) +
+                (cell(y + 1, x) ? 2 : 0) +
+                (cell(y + 1, x + 1) ? 1 : 0)
+              line += glyphs[idx]
             }
-            console.log(
-              `[Yomi] QR code opened in your image viewer (${pngPath}) — scan it with the LINE app on your phone.`,
-            )
-            console.log(`[Yomi] URL fallback: ${url}`)
-            return
-          } catch (error: any) {
-            console.log(
-              `[Yomi] (QR image viewer unavailable: ${error?.message ?? error} — use the terminal QR or URL below)`,
-            )
+            rows.push(line)
           }
-          // Last resort: compact terminal QR (26x51 — the ASCII floor for
-          // this payload).
-          try {
-            const mod = await import('qrcode-terminal')
-            const renderer = (mod as any).default ?? mod
-            renderer.generate(url, { small: true }, (ascii: string) => {
-              console.log(ascii)
-            })
-          } catch (error: any) {
-            console.log(
-              `[Yomi] (QR renderer unavailable: ${error?.message ?? error} — open the URL above on the phone)`,
-            )
-          }
+          console.log(rows.join('\n'))
+          console.log(`[Yomi] QR URL: ${url}`)
         })
         service.on('pinCreated', (pin: string) => {
           console.log(`[Yomi] PIN: ${pin}`)
