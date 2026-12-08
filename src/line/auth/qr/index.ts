@@ -140,8 +140,12 @@ export class LineQrLogin extends EventEmitter {
       } catch (error: any) {
         lastError = error
         const message = error?.message ?? String(error)
-        const expired = /\[100\]|有効期限|expired/i.test(message)
-        if (!expired || attempt === MAX_ATTEMPTS) throw error
+        // Any server-rejected final call ([code] prefix from the error-reply
+        // parse) means THIS QR lifecycle is dead — the server's own message
+        // says "update the QR code and try again". A fresh session + a fresh
+        // QR is the retry; the human re-scans the newest one.
+        const retryable = /^\[\d+\]/.test(message)
+        if (!retryable || attempt === MAX_ATTEMPTS) throw error
         this.emit('qrExpired', { attempt, message })
       }
     }
