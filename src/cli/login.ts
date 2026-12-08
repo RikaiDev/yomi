@@ -151,11 +151,32 @@ export async function cliLogin(argv: string[]): Promise<number> {
       )
       const result = await new Promise<PwlessLoginResult>((resolve, reject) => {
         service.on('qrCreated', async (url: string) => {
-          console.log(`[Yomi] QR URL (fallback if scanning fails):\n${url}`)
+          // Primary: a PNG opened in the OS image viewer — size-controlled,
+          // always scannable, never limited by the terminal width (a
+          // 51-column ASCII QR overflows narrow terminals).
           try {
-            // Optional dependency: renders the QR as terminal blocks. ESM
-            // dynamic import — bare require() does not exist in the built
-            // output (that is why the first attempt printed the URL only).
+            const QR = (await import('qrcode')).default
+            const { tmpdir } = await import('node:os')
+            const { execSync } = await import('node:child_process')
+            const pngPath = `${tmpdir()}/yomi-login-qr.png`
+            await QR.toFile(pngPath, url, { width: 280, margin: 2 })
+            if (process.platform === 'darwin') {
+              execSync(`open ${JSON.stringify(pngPath)}`, { timeout: 5000 })
+            } else if (process.platform === 'linux') {
+              execSync(`xdg-open ${JSON.stringify(pngPath)}`, { timeout: 5000 })
+            }
+            console.log(
+              `[Yomi] QR code opened in your image viewer (${pngPath}) — scan it with the LINE app on your phone.`,
+            )
+            console.log(`[Yomi] QR URL (fallback if scanning fails):\n${url}`)
+          } catch (error: any) {
+            console.log(
+              `[Yomi] (QR image viewer unavailable: ${error?.message ?? error} — use the terminal QR or URL below)`,
+            )
+          }
+          // Fallback: compact terminal QR (26x51 — the ASCII floor for this
+          // payload; the PNG above is the primary scan target).
+          try {
             const mod = await import('qrcode-terminal')
             const renderer = (mod as any).default ?? mod
             renderer.generate(url, { small: true }, (ascii: string) => {
