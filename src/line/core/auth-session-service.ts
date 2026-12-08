@@ -43,9 +43,9 @@ export function createAuthSessionService(
      * Start the QR login process (ForSecure flow).
      *
      * Alternative to the passwordless flow: no phone number needed, the user
-     * scans the QR and approves on the phone. The registered client identity
-     * comes from the process config (YOMI_LINE_APP) — see issue #6 for why
-     * a non-desktop type matters.
+     * scans the QR and approves on the phone. The session registers as
+     * ANDROIDSECONDARY (see buildQrIdentity) — a slot that does not collide
+     * with the official desktop app (issue #6).
      *
      * @returns Promise resolving to the login result.
      */

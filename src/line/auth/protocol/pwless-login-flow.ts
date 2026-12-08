@@ -49,6 +49,8 @@ export async function performPwlessLogin(
     })
     service.client = new LineClient(result.authToken, {
       ...service.config,
+      lineApp: result.lineApp,
+      userAgent: result.userAgent,
       logger: service.logger,
       startupFlowLogger: service.startupFlowLogger,
     })

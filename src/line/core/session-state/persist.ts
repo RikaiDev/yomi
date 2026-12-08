@@ -138,6 +138,28 @@ export async function persistLoginCredentials(
     skipped.push('line_token_duration_until_refresh_sec')
   }
 
+  // The registered client identity travels with the session (issue #6): the
+  // type the token was issued to must be re-presented by every restore, or
+  // the server may reject the token for a header/registration mismatch.
+  if (loginResult.clientType) {
+    await credentialStore.set('line_client_type', loginResult.clientType)
+    written.push('line_client_type')
+  } else {
+    skipped.push('line_client_type')
+  }
+  if (loginResult.lineApp) {
+    await credentialStore.set('line_line_app', loginResult.lineApp)
+    written.push('line_line_app')
+  } else {
+    skipped.push('line_line_app')
+  }
+  if (loginResult.userAgent) {
+    await credentialStore.set('line_user_agent', loginResult.userAgent)
+    written.push('line_user_agent')
+  } else {
+    skipped.push('line_user_agent')
+  }
+
   persistLog.info('login-credentials-persisted', {
     written: written.join(','),
     skipped: skipped.join(',') || 'none',

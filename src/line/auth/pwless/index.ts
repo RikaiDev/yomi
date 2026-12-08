@@ -183,6 +183,12 @@ export class LinePwlessLogin extends EventEmitter {
 
     const result = {
       ...loginResult,
+      // The registered identity travels with the session (persisted at
+      // login, re-presented by every restore) — passwordless is desktop-only
+      // (issue #6), so this session is DESKTOPMAC by definition.
+      clientType: 'DESKTOPMAC',
+      lineApp: this.config.lineApp,
+      userAgent: this.config.userAgent,
       secretKey: this.secretKey,
       publicKey: this.publicKey,
       e2eeKeyChain: e2eeKeyResult?.encryptedKeyChain ?? null,

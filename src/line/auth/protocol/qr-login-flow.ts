@@ -9,10 +9,9 @@ import { initE2EE } from './e2ee-bootstrap.js'
  * (LineClient construction, credential persistence, E2EE bootstrap, profile
  * validation), different front steps — a QR code instead of phone+PIN.
  *
- * The client identity presented is the process-wide one (LINE_APP_CONFIG,
- * overridable via YOMI_LINE_APP) — issue #6's outcome depends on it: an
- * `ANDROIDSECONDARY` identity registers a session that does not collide
- * with the official desktop app.
+ * The session registers as ANDROIDSECONDARY (see buildQrIdentity) — a slot
+ * that does not collide with the official desktop app (issue #6) — and the
+ * identity is persisted with the session so every restore re-presents it.
  *
  * @param service - The LINE protocol service instance
  * @param loggingInState - State to set during login
@@ -58,6 +57,10 @@ export async function performQrLogin(
     })
     service.client = new LineClient(result.authToken, {
       ...service.config,
+      // The QR session registered as the secondary identity — present it on
+      // every request from the first one on.
+      lineApp: result.lineApp,
+      userAgent: result.userAgent,
       logger: service.logger,
       startupFlowLogger: service.startupFlowLogger,
     })

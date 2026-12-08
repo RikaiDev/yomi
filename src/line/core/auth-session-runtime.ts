@@ -247,9 +247,17 @@ export async function resumeSession(service: any): Promise<boolean> {
     }
     lineLog.info('session.restore.start')
     const { LineClient } = await import('../client/index.js')
+    // The stored identity is the type the token was issued to (issue #6):
+    // re-present it on every request, or the server may reject the token
+    // for a header/registration mismatch.
+    const storedLineApp = await service.credentialStore?.get?.('line_line_app')
+    const storedUserAgent =
+      await service.credentialStore?.get?.('line_user_agent')
     service.client = new LineClient(token, {
       logger: service.logger,
       startupFlowLogger: service.startupFlowLogger,
+      ...(storedLineApp ? { lineApp: storedLineApp } : {}),
+      ...(storedUserAgent ? { userAgent: storedUserAgent } : {}),
     })
     // `service.client` is its own EventEmitter (see sync-service/client.ts's
     // `runtime.emit('error', ...)` in the poll loop) — a zero-listener 'error'

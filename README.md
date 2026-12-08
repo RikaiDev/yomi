@@ -599,10 +599,11 @@ fake success.
 this device a sign-in prompt — this is the single most common reason a first login
 appears to hang.
 
-> **⚠️ Single Desktop Session Limit:** LINE allows only **one desktop client session at a time**
-> per account. Because Yomi connects as a desktop secondary device (`DESKTOPMAC`), logging into Yomi
-> will sign out your official LINE Desktop app (and signing back into LINE Desktop will invalidate
-> Yomi's session). You cannot use Yomi and the official LINE Desktop client simultaneously.
+> **⚠️ Desktop session limit (passwordless):** LINE allows only **one desktop client session at a time**
+> per account. Yomi's **passwordless** flow connects as a desktop secondary device (`DESKTOPMAC`), so a
+> passwordless login signs out your official LINE Desktop app (and signing back into LINE Desktop
+> invalidates Yomi's passwordless session). Use the **QR login** below to avoid this entirely — see
+> [Coexisting with the official LINE desktop app](#coexisting-with-the-official-line-desktop-app).
 
 You only need to give the agent your phone number in E.164 form — it supplies the
 region itself (e.g. `TW` for a `+886` number) when it calls the tool.
@@ -637,6 +638,38 @@ entirely**.
 > spec-correct and renders under the MCP Inspector, but some hosts fetch the resource
 > without completing the view handshake, so it is **display-only and never on the
 > critical path** — the flows above always work regardless.
+
+### QR login (no phone number needed)
+
+`npx @rikaidev/yomi login --qr` — from a terminal — prints a QR code and a URL.
+Scan the QR (or open the URL) with the LINE app on your phone, approve the new
+device, and enter the PIN if one is shown. No phone number or region is required.
+
+This flow exists for two reasons:
+
+- **It is the reliable path.** The passwordless flow's phone-side prompt has
+  stopped being delivered for third-party clients (a LINE-side change — the PIN
+  is issued but never reaches any device), so fresh passwordless logins can
+  hang. The QR flow does not depend on that prompt.
+- **It can coexist with the official desktop app** (see below).
+
+### Coexisting with the official LINE desktop app
+
+LINE registers a session under the **client type** presented at login, and the
+desktop slot (`DESKTOPMAC`) is single. The login method picks the type:
+
+- **Passwordless** → registers as `DESKTOPMAC` — competes with the official
+  LINE Desktop app.
+- **QR login** → registers as `ANDROIDSECONDARY` — a different slot, so Yomi
+  and the official LINE Desktop app **can be signed in at the same time**.
+
+The identity is chosen automatically by the login method and persisted with
+the session (every restart re-presents the same type the token was issued
+to). To force a specific identity instead, set `YOMI_LINE_APP` (the full
+`X-Line-Application` header, e.g.
+`ANDROIDSECONDARY\t26.6.2\tAndroid\t14`) and `YOMI_USER_AGENT` in the
+environment of the process that logs in **and** of every process that runs
+the session.
 
 ### Sessions and credentials
 

@@ -16,9 +16,10 @@
  * stopped being delivered for third-party clients (issue #8), and the
  * passwordless endpoint is desktop-only, so a QR-registered session can
  * also occupy a non-desktop client slot that does not collide with the
- * official LINE desktop app (issue #6). The client identity presented
- * during the flow is whatever YOMI_LINE_APP says (see core/config.ts) —
- * `ANDROIDSECONDARY\t<ver>\tAndroid\t<os>` is the proven working type.
+ * official LINE desktop app (issue #6). The flow registers as
+ * `ANDROIDSECONDARY` (see buildQrIdentity) — the proven working type —
+ * and the identity is persisted with the session so every restore
+ * presents the type the token was issued to.
  *
  * E2EE: the QR secret IS the login secret — the same shape the passwordless
  * flow produces (secretKey + e2eeInfo{encryptedKeyChain, serverPublicKey}),
@@ -34,7 +35,7 @@ import { copyFileSync, existsSync } from 'node:fs'
 import nacl from 'tweetnacl'
 import { yomiDataPath } from '../../../util/data-dir.js'
 import { sendRequest } from '../../client/transport.js'
-import { LINE_APP_CONFIG } from '../../core/config.js'
+import { buildQrIdentity, LINE_APP_CONFIG } from '../../core/config.js'
 import {
   checkPinCodeVerifiedQr,
   checkQrCodeVerifiedQr,
@@ -87,6 +88,10 @@ export class LineQrLogin extends EventEmitter {
   public publicKey: Buffer | null
   public aborted: boolean
   public seq: number
+  /** Secondary identity presented for the whole flow and persisted (issue #6). */
+  public clientType: string
+  public lineApp: string
+  public userAgent: string
 
   constructor(config = {}) {
     super()
@@ -96,6 +101,13 @@ export class LineQrLogin extends EventEmitter {
     this.publicKey = null
     this.aborted = false
     this.seq = 1
+    // QR-registered sessions use the secondary identity (issue #6): it does
+    // not collide with the official desktop app. The identity rides the
+    // transport headers for the whole flow and is persisted with the result.
+    const identity = buildQrIdentity()
+    this.lineApp = identity.lineApp
+    this.userAgent = identity.userAgent
+    this.clientType = identity.clientType
   }
 
   /** Abort the login process. */
@@ -188,6 +200,11 @@ export class LineQrLogin extends EventEmitter {
       mid: qrResult.mid,
       tokenIssueTimeEpochSec: qrResult.tokenIssueTimeEpochSec,
       durationUntilRefreshInSec: qrResult.durationUntilRefreshInSec,
+      // The registered identity travels with the session: persisted at
+      // login, re-presented by every restore.
+      clientType: this.clientType,
+      lineApp: this.lineApp,
+      userAgent: this.userAgent,
       // The QR secret plays the login-secret role: initE2EE derives the
       // keychain decryption key from it (sharedKey with
       // e2eeInfo.serverPublicKey — the public key we put in the QR URL).
@@ -208,9 +225,21 @@ export class LineQrLogin extends EventEmitter {
    * Send a QR request to the login plane.
    */
   sendQr(data: Buffer | Uint8Array) {
-    return sendRequest(this.config.host, this.config.qrPath, data, {}, 30_000, {
-      logger: this.config?.startupFlowLogger || this.config?.logger,
-    })
+    return sendRequest(
+      this.config.host,
+      this.config.qrPath,
+      data,
+      // Secondary identity headers — extraHeaders spread after the static
+      // defaults in transport.ts, so these win for the whole QR flow.
+      {
+        'X-Line-Application': this.lineApp,
+        'User-Agent': this.userAgent,
+      },
+      30_000,
+      {
+        logger: this.config?.startupFlowLogger || this.config?.logger,
+      },
+    )
   }
 
   /**
@@ -222,7 +251,12 @@ export class LineQrLogin extends EventEmitter {
       this.config.host,
       this.config.qrLongPollPath,
       data,
-      { 'X-Line-Access': sqr, 'x-lst': String(intervalMs) },
+      {
+        'X-Line-Access': sqr,
+        'x-lst': String(intervalMs),
+        'X-Line-Application': this.lineApp,
+        'User-Agent': this.userAgent,
+      },
       intervalMs + 5000,
       { logger: this.config?.startupFlowLogger || this.config?.logger },
     )

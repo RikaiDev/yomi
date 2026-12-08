@@ -141,11 +141,10 @@ export async function cliLogin(argv: string[]): Promise<number> {
     console.error(`[Yomi] service error: ${error?.message ?? String(error)}`),
   )
   try {
-    // QR path: no phone/region needed — scan, approve, done. The registered
-    // client identity comes from YOMI_LINE_APP (see core/config.ts); an
-    // ANDROIDSECONDARY value keeps the official desktop app signed in (#6),
-    // and the QR flow itself is the one still working after the passwordless
-    // prompt delivery change (#8).
+    // QR path: no phone/region needed — scan, approve, done. The session
+    // registers as ANDROIDSECONDARY, which keeps the official desktop app
+    // signed in (#6), and the QR flow itself is the one still working after
+    // the passwordless prompt delivery change (#8).
     if (parsed.qr) {
       console.log(
         '[Yomi] Starting QR login. Scan the code with the LINE app on your phone, then approve the new device.',

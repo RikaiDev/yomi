@@ -206,11 +206,20 @@ export class LineClient extends EventEmitter {
   public blockContact!: (mid: string) => Promise<boolean>
   public unblockContact!: (mid: string) => Promise<boolean>
   public acceptChatInvitation!: (chatMid: string) => Promise<boolean>
+  /** Registered client identity — the type the token was issued to (issue #6). */
+  public lineApp!: string
+  public userAgent!: string
 
   constructor(authToken, config: any = {}) {
     super()
     this.authToken = authToken
     this.host = config.host || LINE_APP_CONFIG.host
+    // Per-session client identity: the type the login registered (issue #6).
+    // QR logins register as ANDROIDSECONDARY; passwordless stays DESKTOPMAC.
+    // Restores read the stored identity so every request presents the type
+    // the token was issued to.
+    this.lineApp = config.lineApp || LINE_APP_CONFIG.lineApp
+    this.userAgent = config.userAgent || LINE_APP_CONFIG.userAgent
     this.revision = config.revision ?? -1
     this.globalRevision = config.globalRevision ?? 0
     this.individualRevision = config.individualRevision ?? 0
@@ -251,7 +260,11 @@ export class LineClient extends EventEmitter {
       this.host,
       path,
       data,
-      { 'X-Line-Access': this.authToken },
+      {
+        'X-Line-Access': this.authToken,
+        'X-Line-Application': this.lineApp,
+        'User-Agent': this.userAgent,
+      },
       30000,
       { logger: getLineClientLog(this) },
     )
