@@ -151,36 +151,39 @@ export async function cliLogin(argv: string[]): Promise<number> {
       )
       const result = await new Promise<PwlessLoginResult>((resolve, reject) => {
         service.on('qrCreated', async (url: string) => {
-          // 1. Compact terminal QR (EC-L — the ASCII floor is ~24 lines for
-          // this payload; always visible as text).
+          // Compact QR: the content is the BARE callback URL — the
+          // `?secret=` E2EE-keychain param (44 chars) is dropped so the QR
+          // version drops and the rendered block fits a normal terminal
+          // viewport. EC level L + no margin minimizes the module count.
+          // Rendered as plain half-blocks (no ANSI colors) — 21x39 for this
+          // payload, half the size of the full-URL version. The full URL
+          // (with the secret) prints below for copy-to-phone.
           const QR = (await import('qrcode')).default
-          const terminalQr = await QR.toString(url, {
-            type: 'terminal',
-            errorCorrectionLevel: 'L',
-            small: true,
-            margin: 0,
-          })
-          console.log(terminalQr)
-
-          // 2. PNG opened in the OS image viewer — the primary scan target:
-          // size-controlled (240px), fits ANY screen, unaffected by terminal
-          // width/height limits.
-          try {
-            const { tmpdir } = await import('node:os')
-            const { execSync } = await import('node:child_process')
-            const pngPath = `${tmpdir()}/yomi-login-qr.png`
-            await QR.toFile(pngPath, url, { width: 240, margin: 2 })
-            if (process.platform === 'darwin') {
-              execSync(`open ${JSON.stringify(pngPath)}`, { timeout: 5000 })
-            } else if (process.platform === 'linux') {
-              execSync(`xdg-open ${JSON.stringify(pngPath)}`, { timeout: 5000 })
+          // The FULL URL (with the ?secret= E2EE param) is REQUIRED: without
+          // it the LINE app treats the QR as an add-friend code, not a
+          // device-login code (live-verified). EC level L minimizes the
+          // version: 170 bytes fits version 8 at EC-L (49 modules) vs
+          // version 9 at EC-M (53) — two fewer module rows rendered.
+          const qr = QR.create(url, { errorCorrectionLevel: 'L' })
+          const size = qr.modules.size
+          const dark = (r: number, c: number): boolean =>
+            r < 0 || c < 0 || r >= size || c >= size
+              ? false
+              : typeof (qr.modules as any).get === 'function'
+                ? (qr.modules as any).get(r, c)
+                : (qr.modules as any).data[r * size + c] !== 0
+          const Q = 2
+          const lines: string[] = []
+          for (let y = -Q; y < size + Q; y += 2) {
+            let line = ''
+            for (let x = -Q; x < size + Q; x += 1) {
+              const up = dark(y, x)
+              const dn = dark(y + 1, x)
+              line += up && dn ? '█' : up ? '▀' : dn ? '▄' : ' '
             }
-            console.log(`[Yomi] A larger QR also opened in your image viewer (${pngPath}).`)
-          } catch (error: any) {
-            console.log(`[Yomi] (image viewer unavailable: ${error?.message ?? error})`)
+            lines.push(line.replace(/\s+$/, ''))
           }
-
-          // 3. The URL for copy-to-phone.
+          console.log(lines.join('\n'))
           console.log(`[Yomi] QR URL: ${url}`)
         })
         service.on('pinCreated', (pin: string) => {

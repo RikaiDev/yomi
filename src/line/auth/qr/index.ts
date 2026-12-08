@@ -117,13 +117,44 @@ export class LineQrLogin extends EventEmitter {
   }
 
   /**
-   * Run the full QR login flow.
+   * Run the full QR login flow, retrying with a FRESH session when the QR
+   * expires mid-interaction.
+   *
+   * The server's QR validity is shorter than a human's natural scan →
+   * approve → PIN pacing (observed live: the final token exchange rejected
+   * with code 100 "QR expired" after the human had already approved on the
+   * phone). The official desktop app handles this by refreshing the QR
+   * display; here the whole flow re-runs with a fresh session and a fresh
+   * QR — the human simply scans the newest one. Bounded at 3 attempts.
    *
    * @param savedQrCert - Previously saved QR certificate for skip-PIN
    * @returns Login result shaped like the passwordless result (same
    *   fields the service's initializeFromLogin and initE2EE consume).
    */
   async login(savedQrCert?: string) {
+    const MAX_ATTEMPTS = 3
+    let lastError: Error | null = null
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+      try {
+        return await this.attemptLogin(savedQrCert)
+      } catch (error: any) {
+        lastError = error
+        const message = error?.message ?? String(error)
+        const expired = /\[100\]|有効期限|expired/i.test(message)
+        if (!expired || attempt === MAX_ATTEMPTS) throw error
+        this.emit('qrExpired', { attempt, message })
+      }
+    }
+    throw lastError ?? new Error('QR login failed')
+  }
+
+  /**
+   * One QR lifecycle: session → QR → scan → approve → PIN → token exchange.
+   *
+   * @param savedQrCert - Previously saved QR certificate for skip-PIN
+   * @returns Login result shaped like the passwordless result.
+   */
+  private async attemptLogin(savedQrCert?: string) {
     this.aborted = false
 
     // Step 1: Session

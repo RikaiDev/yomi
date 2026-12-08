@@ -148,6 +148,13 @@ export async function checkQrCodeVerifiedQr(
 /**
  * Step 4a: Try the stored QR certificate (skips the PIN when valid).
  *
+ * An application-error reply (e.g. "no certificate registered" on a first
+ * login) is the EXPECTED no-cert signal — it must read as `false` so the
+ * flow takes the PIN path. Reading any field of an error struct as truthy
+ * misclassified it as "certificate verified", skipped the PIN, and raced
+ * the final token exchange ahead of the human's approval — the server then
+ * rejected the whole login.
+ *
  * @returns True when the certificate was accepted.
  */
 export async function verifyCertificateQr(
@@ -155,11 +162,18 @@ export async function verifyCertificateQr(
   sqr: string,
   cert: string,
 ): Promise<boolean> {
-  const fields: ThriftFieldTuple[] = [
-    structField(1, [stringField(1, sqr), stringField(2, cert || '')]),
-  ]
-  const data = encodeCallMessage('verifyCertificate', ctx.seq++, fields)
+  const certFields: ThriftFieldTuple[] = cert
+    ? [stringField(1, sqr), stringField(2, cert)]
+    : [stringField(1, sqr)]
+  const data = encodeCallMessage(
+    'verifyCertificate',
+    ctx.seq++,
+    [structField(1, certFields)],
+  )
   const result = await ctx.sendQr(data)
+  if (replyError(result)) {
+    return false
+  }
   return Boolean(readField(result, 1) || readField(result, 0))
 }
 
