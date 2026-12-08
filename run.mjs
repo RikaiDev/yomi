@@ -447,6 +447,7 @@ switch (cmd) {
   case 'daemon': {
     const subCmd = args[1] && !args[1].startsWith('-') ? args[1] : 'start';
     const { startDaemonServer, stopDaemon, getRunningDaemon } = await load('mcp/daemon');
+    const { openDaemonStderr } = await load('util/daemon-log');
 
     if (subCmd === 'status') {
       const daemon = await getRunningDaemon();
@@ -490,7 +491,9 @@ switch (cmd) {
         [process.argv[1], 'daemon', 'start', '--foreground', ...(port ? ['--port', String(port)] : [])],
         {
           detached: true,
-          stdio: 'ignore',
+          // Keep the daemon's own logs: 'ignore' discarded the evidence every
+          // time the daemon wedged.
+          stdio: ['ignore', 'ignore', openDaemonStderr()],
           env: process.env,
         },
       );
@@ -518,7 +521,7 @@ switch (cmd) {
       const { spawn } = await import('node:child_process');
       const child = spawn(process.execPath, [process.argv[1], 'daemon', 'start', '--foreground'], {
         detached: true,
-        stdio: 'ignore',
+        stdio: ['ignore', 'ignore', openDaemonStderr()],
         env: process.env,
       });
       child.unref();

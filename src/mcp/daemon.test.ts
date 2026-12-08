@@ -27,10 +27,12 @@ import {
   daemonInfoPath,
   daemonLockPath,
   daemonSocketPath,
+  ensureDaemonResponsive,
   isDaemonHealthy,
   readDaemonInfo,
   releaseDaemonLock,
   startDaemonServer,
+  startEventLoopWatchdog,
   stopDaemon,
 } from './daemon.js'
 
@@ -199,6 +201,7 @@ describe('Yomi MCP Daemon', () => {
     const { server, port, info } = await startDaemonServer({
       port: 0, // ephemeral port
       quiet: true,
+      watchdog: false,
     })
 
     try {
@@ -277,7 +280,11 @@ describe('Yomi MCP Daemon', () => {
     process.env.YOMI_NO_KEYCHAIN = '1'
     process.env.YOMI_NO_UPDATE_CHECK = '1'
 
-    const { server, port } = await startDaemonServer({ port: 0, quiet: true })
+    const { server, port } = await startDaemonServer({
+      port: 0,
+      quiet: true,
+      watchdog: false,
+    })
     try {
       const socketPath = daemonSocketPath()
       expect(existsSync(socketPath)).toBe(true)
@@ -322,7 +329,11 @@ describe('Yomi MCP Daemon', () => {
     process.env.YOMI_NO_KEYCHAIN = '1'
     process.env.YOMI_NO_UPDATE_CHECK = '1'
 
-    const { server } = await startDaemonServer({ port: 0, quiet: true })
+    const { server } = await startDaemonServer({
+      port: 0,
+      quiet: true,
+      watchdog: false,
+    })
     try {
       await expect(startDaemonServer({ port: 0, quiet: true })).rejects.toThrow(
         /already running/,
@@ -342,7 +353,11 @@ describe('Yomi MCP Daemon', () => {
     process.env.YOMI_NO_KEYCHAIN = '1'
     process.env.YOMI_NO_UPDATE_CHECK = '1'
 
-    const { server } = await startDaemonServer({ port: 0, quiet: true })
+    const { server } = await startDaemonServer({
+      port: 0,
+      quiet: true,
+      watchdog: false,
+    })
     try {
       const info = JSON.parse(
         readFileSync(daemonInfoPath(), 'utf8'),
@@ -381,5 +396,110 @@ describe('Yomi MCP Daemon', () => {
         process.env.YOMI_PORT = originalPort
       }
     }
+  })
+})
+
+describe('event-loop watchdog', () => {
+  test('a real event-loop stall beyond the threshold fires onStall once', async () => {
+    const stalls: number[] = []
+    const watchdog = startEventLoopWatchdog({
+      intervalMs: 10,
+      maxStallMs: 40,
+      onStall: (drift) => stalls.push(drift),
+    })
+    try {
+      // Busy-wait past the threshold: the 10ms interval cannot fire while the
+      // loop is blocked, so it fires late by roughly the stall length.
+      const end = Date.now() + 80
+      while (Date.now() < end) {}
+      await new Promise((r) => setTimeout(r, 30))
+      expect(stalls.length).toBeGreaterThanOrEqual(1)
+      expect(stalls[0] as number).toBeGreaterThan(40)
+    } finally {
+      watchdog.stop()
+    }
+  })
+
+  test('a healthy loop never fires onStall', async () => {
+    const stalls: number[] = []
+    const watchdog = startEventLoopWatchdog({
+      intervalMs: 10,
+      maxStallMs: 5_000,
+      onStall: (drift) => stalls.push(drift),
+    })
+    try {
+      await new Promise((r) => setTimeout(r, 60))
+      expect(stalls).toEqual([])
+    } finally {
+      watchdog.stop()
+    }
+  })
+
+  test('maxStallMs of 0 disables the watchdog', async () => {
+    const stalls: number[] = []
+    const watchdog = startEventLoopWatchdog({
+      intervalMs: 10,
+      maxStallMs: 0,
+      onStall: (drift) => stalls.push(drift),
+    })
+    try {
+      const end = Date.now() + 60
+      while (Date.now() < end) {}
+      await new Promise((r) => setTimeout(r, 20))
+      expect(stalls).toEqual([])
+    } finally {
+      watchdog.stop()
+    }
+  })
+})
+
+describe('ensureDaemonResponsive', () => {
+  const daemon: DaemonInfo = {
+    pid: process.pid,
+    port: 3333,
+    host: '127.0.0.1',
+    startedAt: '',
+    version: YOMI_VERSION,
+  }
+
+  test('a healthy daemon is returned untouched', async () => {
+    const calls: string[] = []
+    const result = await ensureDaemonResponsive(daemon, {
+      isHealthy: async () => true,
+      stop: async () => {
+        calls.push('stop')
+        return { stopped: true }
+      },
+      start: async () => {
+        calls.push('start')
+        return null
+      },
+    })
+    expect(result).toBe(daemon)
+    expect(calls).toEqual([])
+  })
+
+  test('an unhealthy daemon is stopped and restarted on the same port', async () => {
+    const restarted: DaemonInfo = { ...daemon, pid: 424242 }
+    let startPort: number | undefined
+    const result = await ensureDaemonResponsive(daemon, {
+      isHealthy: async () => false,
+      stop: async () => ({ stopped: true, pid: daemon.pid }),
+      start: async (options) => {
+        startPort = options?.port
+        return restarted
+      },
+    })
+    expect(result).toBe(restarted)
+    expect(startPort).toBe(daemon.port)
+  })
+
+  test('a failed restart surfaces the null so the caller falls back', async () => {
+    const result = await ensureDaemonResponsive(daemon, {
+      isHealthy: async () => false,
+      stop: async () => ({ stopped: true }),
+      start: async () => null,
+    })
+    expect(result).toBeNull()
   })
 })

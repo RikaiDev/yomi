@@ -652,6 +652,7 @@ async function main(): Promise<void> {
   const fromYomiCli = isYomiCliEntry(process.argv[1])
   if (process.env.YOMI_STANDALONE !== '1' && fromYomiCli) {
     const {
+      ensureDaemonResponsive,
       ensureDaemonUpToDate,
       getRunningDaemon,
       proxyStdioToDaemon,
@@ -668,6 +669,10 @@ async function main(): Promise<void> {
       daemon = await startDaemonInBackground()
     }
     if (daemon) {
+      // A pid-alive daemon can still be wedged (its /health fails while the
+      // event loop stalls). Escalate to a restart rather than proxying into a
+      // zombie and timing out.
+      daemon = (await ensureDaemonResponsive(daemon)) ?? daemon
       try {
         log.info('daemon.connected', { port: daemon.port, pid: daemon.pid })
         await proxyStdioToDaemon(daemon)

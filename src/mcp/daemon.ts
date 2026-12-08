@@ -41,6 +41,7 @@ import {
 import { LineProtocolService } from '../line/core/service.js'
 import { startCapture } from '../search/capture.js'
 import { getDefaultEmbedder } from '../search/default-embedder.js'
+import { openDaemonStderr } from '../util/daemon-log.js'
 import { yomiDataPath } from '../util/data-dir.js'
 import { createCliLogger } from '../util/log.js'
 import { checkForUpdate, compareVersions } from '../util/update-check.js'
@@ -357,6 +358,116 @@ export interface StartDaemonOptions {
   host?: string
   service?: LineProtocolService
   quiet?: boolean
+  /**
+   * Run the event-loop stall watchdog (default true). Tests spawn the real
+   * server in-process and must opt out: a watchdog exit would kill the test
+   * runner, and a parallel test suite can legitimately stall the loop.
+   */
+  watchdog?: boolean
+}
+
+/** Default stall that makes the daemon exit: 4x OpenCode's 5s probe timeout. */
+const DEFAULT_WATCHDOG_MAX_STALL_MS = 20_000
+
+export interface EventLoopWatchdogOptions {
+  /** How often the loop is sampled (default 5s). */
+  intervalMs?: number
+  /** Timer drift beyond this means the loop stalled (default 20s, `YOMI_WATCHDOG_MAX_STALL_MS`). 0 disables. */
+  maxStallMs?: number
+  /** Called instead of `process.exit(1)` — for tests. */
+  onStall?: (driftMs: number) => void
+}
+
+export interface EventLoopWatchdog {
+  stop(): void
+}
+
+/**
+ * Detect a stalled event loop and die cleanly.
+ *
+ * Under host memory pressure the daemon's pages swap out and the event loop
+ * can stall for minutes: the HTTP and Unix-socket servers stay technically
+ * alive (the kernel accepts), so every client attaches to a zombie and waits
+ * out its request timeouts — observed as a 75-minute outage where nothing
+ * recovered the daemon because it never died. Timer drift measures exactly
+ * that: an interval scheduled for `intervalMs` that fires `driftMs` late means
+ * the loop did not run. Beyond the threshold this daemon exits (the `exit`
+ * cleanup releases the lock and socket), and the next client connect
+ * auto-starts a fresh one — recovery in seconds instead of never.
+ *
+ * A false kill costs one restart; a missed zombie costs every client. The
+ * threshold is deliberately far above GC pauses and far below the observed
+ * multi-minute stalls.
+ */
+export function startEventLoopWatchdog(
+  options: EventLoopWatchdogOptions = {},
+): EventLoopWatchdog {
+  const intervalMs = options.intervalMs ?? 5000
+  const envStall = process.env.YOMI_WATCHDOG_MAX_STALL_MS
+  const envParsed = envStall !== undefined && envStall !== '' ? parseInt(envStall, 10) : NaN
+  const maxStallMs =
+    options.maxStallMs ??
+    (Number.isFinite(envParsed) ? envParsed : DEFAULT_WATCHDOG_MAX_STALL_MS)
+  if (!Number.isFinite(maxStallMs) || maxStallMs <= 0 || intervalMs <= 0) {
+    return { stop() {} }
+  }
+  let expected = Date.now() + intervalMs
+  const timer = setInterval(() => {
+    const now = Date.now()
+    const drift = now - expected
+    expected = now + intervalMs
+    if (drift > maxStallMs) {
+      log.error('daemon.eventloop_stall', {
+        driftMs: drift,
+        maxStallMs,
+        action: 'exiting_for_client_restart',
+      })
+      if (options.onStall) {
+        options.onStall(drift)
+      } else {
+        process.exit(1)
+      }
+    }
+  }, intervalMs)
+  // The HTTP and socket servers keep the loop alive; the watchdog must never
+  // be the thing that does.
+  timer.unref?.()
+  return { stop: () => clearInterval(timer) }
+}
+
+/** Recovery hooks injectable for tests. */
+export interface DaemonRecoveryDeps {
+  isHealthy?: (info: DaemonInfo) => Promise<boolean>
+  stop?: () => Promise<{ stopped: boolean }>
+  start?: (options?: { port?: number }) => Promise<DaemonInfo | null>
+}
+
+/**
+ * Ensure the resolved daemon is actually responsive before clients proxy to it.
+ *
+ * `getRunningDaemon` returns a pid-alive daemon even when `/health` fails —
+ * that is the right anti-duplication call, but it leaves a wedged daemon
+ * serving timeouts forever: every client finds it alive, proxies into it, and
+ * times out. Here is the escalation the pid check intentionally skips: SIGTERM
+ * (the daemon's cleanup releases the lock and socket), then start fresh —
+ * `daemon.lock` arbitrates if another client raced us to it.
+ */
+export async function ensureDaemonResponsive(
+  daemon: DaemonInfo,
+  deps: DaemonRecoveryDeps = {},
+): Promise<DaemonInfo | null> {
+  const isHealthy = deps.isHealthy ?? isDaemonHealthy
+  const stop = deps.stop ?? stopDaemon
+  const start = deps.start ?? startDaemonInBackground
+  if (await isHealthy(daemon)) {
+    return daemon
+  }
+  log.warn('daemon.unhealthy_restart', {
+    pid: daemon.pid,
+    port: daemon.port,
+  })
+  await stop()
+  return start({ port: daemon.port })
 }
 
 export async function startDaemonServer(
@@ -583,6 +694,10 @@ async function startDaemonServerLocked(
   process.once('SIGINT', cleanup)
   process.once('exit', cleanup)
 
+  if (options.watchdog ?? true) {
+    startEventLoopWatchdog()
+  }
+
   if (!options.quiet) {
     log.info('daemon.started', { port: actualPort, host, pid: process.pid })
   }
@@ -676,7 +791,9 @@ export async function startDaemonInBackground(
     ],
     {
       detached: true,
-      stdio: 'ignore',
+      // stderr must survive: the daemon's own logs (including the ones that
+      // explain a wedge) were previously discarded with 'ignore'.
+      stdio: ['ignore', 'ignore', openDaemonStderr()],
       env: process.env,
     },
   )
