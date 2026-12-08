@@ -166,8 +166,9 @@ export class LineQrLogin extends EventEmitter {
         // say what happened instead of implying user error.
         throw new Error(
           'The PIN was issued, but LINE never reported it as entered. ' +
-            'If no PIN prompt appeared on your primary phone, see ' +
-            'https://github.com/RikaiDev/yomi/issues/8',
+            'If no PIN prompt appeared on your primary phone, LINE did not ' +
+            'deliver the prompt (a LINE-side change) — retrying will ' +
+            'likely fail the same way.',
         )
       }
       this.emit('pinVerified')

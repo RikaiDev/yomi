@@ -39,8 +39,12 @@ describe('LinePwlessLogin pin-verification failure', () => {
     expect(failure).toBeInstanceOf(Error)
     const message = (failure as Error).message
     expect(message).toContain('LINE never reported it as entered')
-    expect(message).toContain('issues/8')
+    // Error strings face end users: no issue numbers, no tracker links —
+    // a person staring at the terminal has no idea what "#8" is.
+    expect(message).not.toMatch(/#\d+|issues\/\d+/)
     // It must NOT read like user error anymore.
     expect(message).not.toContain('PIN verification failed or timed out')
+    // It must offer the working alternative.
+    expect(message).toContain('yomi login --qr')
   })
 })

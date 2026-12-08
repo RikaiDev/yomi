@@ -133,7 +133,7 @@ describe('LineQrLogin', () => {
     expect((failure as Error).message).toContain('QR scan not confirmed')
   })
 
-  test('an undelivered PIN prompt names the issue, not user error (#8 class)', async () => {
+  test('an undelivered PIN prompt is described factually, with no issue numbers', async () => {
     const { login } = makeStubLogin({
       certValid: false,
       pinPollVerified: false,
@@ -142,7 +142,10 @@ describe('LineQrLogin', () => {
     await login.login().catch((error: Error) => {
       failure = error
     })
-    expect((failure as Error).message).toContain('issues/8')
+    const message = (failure as Error).message
+    expect(message).toContain('LINE never reported it as entered')
+    // Error strings face end users: no issue numbers, no tracker links.
+    expect(message).not.toMatch(/#\d+|issues\/\d+/)
   })
 })
 

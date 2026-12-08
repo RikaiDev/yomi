@@ -144,14 +144,14 @@ export class LinePwlessLogin extends EventEmitter {
         // PIN prompt never being delivered for third-party passwordless
         // logins while the official app's QR login still works — a
         // server-side change, not a wrong PIN or a slow user. Say so
-        // instead of blaming the human (see GitHub issue #8).
+        // instead of blaming the human. (Details live in the repo's issue
+        // tracker; this string is for the person staring at the terminal.)
         throw new Error(
           'The PIN was issued, but LINE never reported it as entered. ' +
-            'If no PIN prompt appeared on your primary phone at all, LINE is ' +
-            'suspected of no longer delivering prompts for third-party ' +
-            'passwordless logins (server-side change — tracked at ' +
-            'https://github.com/RikaiDev/yomi/issues/8). ' +
-            'The official LINE app is unaffected.',
+            'If no PIN prompt appeared on your primary phone at all, LINE ' +
+            'did not deliver the prompt (a LINE-side change) — retrying ' +
+            'this flow will likely fail the same way. ' +
+            'Use `yomi login --qr` to log in with a QR code instead.',
         )
       }
       this.emit('pinVerified')
