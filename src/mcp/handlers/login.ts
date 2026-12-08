@@ -32,6 +32,7 @@ import type {
   ProtocolEra,
   Server,
 } from '@modelcontextprotocol/server'
+import QRCode from 'qrcode'
 import { runPwlessLogin } from '../../cli/login.js'
 import {
   LINE_PIN_CODE_LIFETIME_MS,
@@ -56,15 +57,23 @@ import {
 import { handleLoginMrtr } from './login-mrtr.js'
 import {
   finishPendingLogin,
+  finishPendingQrLogin,
   getLivePendingLogin,
+  getLivePendingQrLogin,
   getPendingLogin,
+  getPendingQrLogin,
   PIN_WAIT_TIMEOUT_MS,
   startPendingLogin,
+  startPendingQrLogin,
   waitForPin,
+  waitForQr,
 } from './login-session.js'
 import { jsonText, toolError } from './shared.js'
 
 const log = createCliLogger('Yomi')
+
+/** How long a `login {qr:true}` call waits for the server to issue the QR. */
+const QR_WAIT_TIMEOUT_MS = 20000
 
 /**
  * How long yomi's client keeps polling for the device-approval step once a
@@ -356,10 +365,57 @@ async function handleLoginNoElicitation(
  * responses a retried `tools/call` carried (`ctx.mcpReq.inputResponses`).
  * @returns MCP tool result, or an `input_required` result on the MRTR path.
  */
+/**
+ * Handle the QR mode of `login` — the reliable path (issue #8) that can also
+ * coexist with the official desktop app (issue #6).
+ *
+ * Starts the QR flow and returns the QR as an IMAGE content block: the client
+ * renders it natively and the human scans it with their phone — the QR never
+ * passes through the agent's text output. `login_complete` then blocks to
+ * completion (token + E2EE keychain transfer + profile), same two-call shape
+ * as the passwordless fallback.
+ *
+ * @param service - LineProtocolService (not yet authenticated).
+ * @returns MCP tool result carrying the QR image and next step.
+ */
+async function handleLoginQr(service: LineProtocolService) {
+  const live = getLivePendingQrLogin(Date.now())
+  const pending = live ?? startPendingQrLogin(service)
+  const qrUrl = await waitForQr(pending, QR_WAIT_TIMEOUT_MS)
+  if (!qrUrl) {
+    return toolError(
+      'The QR code did not arrive in time — call `login` with {qr: true} again.',
+    )
+  }
+  const png = await QRCode.toBuffer(qrUrl, {
+    type: 'png',
+    width: 512,
+    margin: 2,
+  })
+  return {
+    content: [
+      {
+        type: 'image' as const,
+        data: png.toString('base64'),
+        mimeType: 'image/png',
+      },
+      {
+        type: 'text' as const,
+        text:
+          'This is the LINE login QR code — it is rendered above as an image; scan it with the LINE app ' +
+          'on your phone and approve the new device (a PIN prompt may appear — enter it on the phone). ' +
+          'Then call the `login_complete` tool (no arguments) IMMEDIATELY — it blocks until the login ' +
+          'finishes and returns your profile. If the image does not render, open this URL on the phone: ' +
+          qrUrl,
+      },
+    ],
+  }
+}
+
 export async function handleLogin(
   server: Server,
   service: LineProtocolService,
-  args: { phone?: string; region?: string },
+  args: { phone?: string; region?: string; qr?: boolean },
   context: {
     era?: ProtocolEra
     capabilities?: ClientCapabilities
@@ -371,6 +427,12 @@ export async function handleLogin(
     capabilities = server.getClientCapabilities(),
     inputResponses,
   } = context
+  // QR mode first — it needs no elicitation, no phone/region, and no PIN in
+  // the chat: the QR reaches the client UI as an IMAGE content block and the
+  // human scans it with their phone. Works identically on every era/client.
+  if (args.qr) {
+    return handleLoginQr(service)
+  }
   if (supportsFormElicitation(capabilities)) {
     return era === 'legacy'
       ? handleLoginElicitation(server, service, args)
@@ -388,12 +450,30 @@ export async function handleLogin(
  * @returns MCP tool result describing the logged-in profile, or an honest error.
  */
 export async function handleLoginComplete() {
+  // A pending QR login takes precedence: `login {qr:true}` and
+  // `login_complete` are the pair for the QR flow.
+  const pendingQr = getPendingQrLogin()
+  if (pendingQr) {
+    try {
+      const { mid, displayName } = await finishPendingQrLogin(pendingQr)
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: jsonText({ loggedIn: true, method: 'qr', mid, displayName }),
+          },
+        ],
+      }
+    } catch (error: any) {
+      return toolError(error?.message ?? String(error))
+    }
+  }
   const pending = getPendingLogin()
   if (!pending) {
     return toolError(
-      'No login is pending. Call `login` first to start a passwordless login. ' +
-        '(If you already called `login`, a previous attempt may have finished or its PIN code may have ' +
-        `expired — LINE only gives the human about ${Math.round(LINE_PIN_CODE_LIFETIME_MS / 1000)} seconds ` +
+      'No login is pending. Call `login` first to start a passwordless login, or `login` with {qr: true} ' +
+        'for the QR flow. (If you already called `login`, a previous attempt may have finished or its PIN ' +
+        `code may have expired — LINE only gives the human about ${Math.round(LINE_PIN_CODE_LIFETIME_MS / 1000)} seconds ` +
         '(about 3 minutes) to act on a shown code. Calling `login` again is safe.)',
     )
   }

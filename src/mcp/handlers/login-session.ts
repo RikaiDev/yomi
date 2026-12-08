@@ -185,3 +185,139 @@ export async function finishPendingLogin(
     pendingLogin = null
   }
 }
+
+/**
+ * The one in-flight QR login, shared by the `login {qr:true}` +
+ * `login_complete` pair. Mirrors the passwordless pending machinery above:
+ * the flow runs in the background, the QR URL surfaces through the
+ * `qrCreated` event as soon as the server issues it, and `login_complete`
+ * awaits the same promise.
+ *
+ * The QR URL must reach the client UI as an IMAGE content block — never
+ * relayed through the agent's own text output.
+ */
+export interface PendingQrLogin {
+  /** The runQrLogin promise itself — resolves to the raw login result. */
+  promise: Promise<any>
+  /** The QR URL once the server has issued it; null while still waiting. */
+  qrUrl: string | null
+  /** Resolves the instant `qrUrl` is set. */
+  qrReady: Promise<void>
+  startedAt: number
+  /** Await completion and read the profile off the owning service. */
+  finish(): Promise<PwlessLoginResult>
+}
+
+let pendingQrLogin: PendingQrLogin | null = null
+
+/** @returns The in-flight QR login, or null when none is pending. */
+export function getPendingQrLogin(): PendingQrLogin | null {
+  return pendingQrLogin
+}
+
+/**
+ * The in-flight QR login only if it is still worth reusing: started within
+ * the flow's own polling window (server-side params default to 12 hops x
+ * 30s = ~6 minutes; the deadline is the server's, not ours).
+ */
+export function getLivePendingQrLogin(now: number): PendingQrLogin | null {
+  if (!pendingQrLogin) {
+    return null
+  }
+  return now - pendingQrLogin.startedAt < QR_LIVE_WINDOW_MS
+    ? pendingQrLogin
+    : null
+}
+
+/** How long a live pending QR login stays reusable (~6 minutes). */
+export const QR_LIVE_WINDOW_MS = 6 * 60 * 1000
+
+/**
+ * Start a new QR login in the background and register it as the one
+ * in-flight pending QR login. The service emits `qrCreated` with the URL the
+ * moment the server issues the QR.
+ */
+export function startPendingQrLogin(
+  service: LineProtocolService,
+): PendingQrLogin {
+  let resolveQrReady: () => void = () => {}
+  const qrReady = new Promise<void>((resolve) => {
+    resolveQrReady = resolve
+  })
+
+  const pending: Partial<PendingQrLogin> = {
+    qrUrl: null,
+    startedAt: Date.now(),
+    qrReady,
+  }
+
+  const onQrCreated = (url: string) => {
+    pending.qrUrl = url
+    resolveQrReady()
+  }
+  service.once('qrCreated', onQrCreated)
+
+  const promise = service.startQrLogin().finally(() => {
+    service.off('qrCreated', onQrCreated)
+  })
+  // An abandoned login — one nobody ever finishes — must never surface as an
+  // unhandled rejection; the real failure still reaches whoever awaits it.
+  promise.catch(() => {})
+
+  pendingQrLogin = {
+    promise,
+    qrUrl: null,
+    qrReady,
+    startedAt: pending.startedAt!,
+    async finish() {
+      try {
+        await promise
+        const profile = service.profile
+        log.info('login.complete', { method: 'qr', mid: profile?.mid ?? null })
+        return {
+          mid: profile?.mid ?? null,
+          displayName: profile?.displayName ?? null,
+        }
+      } finally {
+        pendingQrLogin = null
+      }
+    },
+  }
+  return pendingQrLogin
+}
+
+/**
+ * Wait for the QR URL to be issued.
+ *
+ * @param pending - The pending QR login to wait on.
+ * @param timeoutMs - Maximum time to wait.
+ * @returns The QR URL, or `null` if it did not arrive within `timeoutMs`.
+ */
+export async function waitForQr(
+  pending: PendingQrLogin,
+  timeoutMs: number,
+): Promise<string | null> {
+  if (pending.qrUrl) {
+    return pending.qrUrl
+  }
+  return await Promise.race([
+    pending.qrReady.then(() => pending.qrUrl ?? null),
+    new Promise<null>((resolve) => {
+      setTimeout(() => resolve(null), timeoutMs)
+    }),
+  ])
+}
+
+/**
+ * Await the in-flight QR login to completion and clear it either way. Never
+ * touches credentials on the failure path — the QR flow owns that.
+ *
+ * @param pending - The pending QR login to finish.
+ * @returns The logged-in profile identity.
+ * @throws Whatever the QR login failed with.
+ */
+export async function finishPendingQrLogin(
+  pending: PendingQrLogin,
+): Promise<PwlessLoginResult> {
+  return pending.finish()
+}

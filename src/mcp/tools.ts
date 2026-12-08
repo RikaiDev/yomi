@@ -30,12 +30,17 @@ export const TOOLS: Tool[] = [
             'Region code, e.g. TW, JP, TH, ID, US. Omit to be prompted (elicitation) or to reuse a persisted region.',
         },
       },
+      qr: {
+        type: 'boolean' as const,
+        description:
+          'Log in via QR code instead of the passwordless flow: returns a QR image to scan with the LINE app on the phone (no phone number or region needed). The registered session uses a non-desktop client type, so it coexists with the official LINE desktop app. Preferred when the passwordless PIN prompt never reaches the phone.',
+      },
     },
     name: 'login',
   },
   {
     description:
-      "Finish a passwordless login that `login` started on a client without form elicitation (not needed on form-elicitation-capable clients). No arguments. Call immediately after `login` returns — do not wait for the human. Blocks while they enter the PIN (skipped if a stored certificate is valid) and approve the device, then returns the profile. LINE's real deadline is ~3 minutes from PIN display. Errors if no login is pending.",
+      'Finish a login that `login` started on a client without form elicitation — the QR flow (login was called with {qr: true}) or the passwordless PIN flow. No arguments. Call immediately after `login` returns — do not wait for the human. Blocks while they scan/approve (QR) or enter the PIN (skipped if a stored certificate is valid), then returns the profile. Errors if no login is pending.',
     inputSchema: {
       type: 'object' as const,
       properties: {},

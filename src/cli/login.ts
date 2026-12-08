@@ -150,20 +150,20 @@ export async function cliLogin(argv: string[]): Promise<number> {
         '[Yomi] Starting QR login. Scan the code with the LINE app on your phone, then approve the new device.',
       )
       const result = await new Promise<PwlessLoginResult>((resolve, reject) => {
-        service.on('qrCreated', (url: string) => {
-          console.log(
-            `[Yomi] QR URL (open on the phone, or scan the rendered code):\n${url}`,
-          )
+        service.on('qrCreated', async (url: string) => {
+          console.log(`[Yomi] QR URL (fallback if scanning fails):\n${url}`)
           try {
-            // Optional dependency: renders the QR as terminal blocks.
-            // eslint-disable-next-line @typescript-eslint/no-require-imports
-            const qrcodeTerminal = require('qrcode-terminal')
-            qrcodeTerminal.generate(url, { small: true }, (ascii: string) => {
+            // Optional dependency: renders the QR as terminal blocks. ESM
+            // dynamic import — bare require() does not exist in the built
+            // output (that is why the first attempt printed the URL only).
+            const mod = await import('qrcode-terminal')
+            const renderer = (mod as any).default ?? mod
+            renderer.generate(url, { small: true }, (ascii: string) => {
               console.log(ascii)
             })
-          } catch {
+          } catch (error: any) {
             console.log(
-              '[Yomi] (qrcode-terminal not installed — use the URL above)',
+              `[Yomi] (QR renderer unavailable: ${error?.message ?? error} — open the URL above on the phone)`,
             )
           }
         })
