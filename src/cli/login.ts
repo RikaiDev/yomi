@@ -14,6 +14,7 @@
  */
 
 import readline from 'node:readline/promises'
+import { readFileSync } from 'node:fs'
 import { LineProtocolService } from '../line/core/service.js'
 
 /** Result of a successful passwordless login. */
@@ -151,15 +152,37 @@ export async function cliLogin(argv: string[]): Promise<number> {
       )
       const result = await new Promise<PwlessLoginResult>((resolve, reject) => {
         service.on('qrCreated', async (url: string) => {
-          // Primary: a PNG opened in the OS image viewer — size-controlled,
-          // always scannable, never limited by the terminal width (a
-          // 51-column ASCII QR overflows narrow terminals).
+          // Generate the PNG once — every renderer below consumes it.
+          const QR = (await import('qrcode')).default
+          const { tmpdir } = await import('node:os')
+          const pngPath = `${tmpdir()}/yomi-login-qr.png`
+          await QR.toFile(pngPath, url, { width: 280, margin: 2 })
+
+          // Primary: print the QR INLINE in the terminal via the Kitty
+          // graphics protocol (Ghostty and Kitty) — the QR renders in place
+          // at a controlled size, exactly where the command was run.
+          const term = process.env.TERM_PROGRAM ?? ''
+          if (term === 'ghostty' || term === 'kitty') {
+            const b64 = readFileSync(pngPath).toString('base64')
+            let out = ''
+            for (let i = 0; i < b64.length; i += 4096) {
+              const chunk = b64.slice(i, i + 4096)
+              const isLast = i + 4096 >= b64.length
+              const header = i === 0 ? 'f=100,a=T,q=2,c=28,r=28,' : ''
+              out += `\x1b_G${header}m=${isLast ? 0 : 1};${chunk}\x1b\\`
+            }
+            process.stdout.write(out + '\n')
+            console.log(
+              '[Yomi] Scan the QR above with the LINE app on your phone, then approve the new device.',
+            )
+            console.log(`[Yomi] URL fallback: ${url}`)
+            return
+          }
+
+          // Secondary: PNG in the OS image viewer (size-controlled, never
+          // limited by the terminal width).
           try {
-            const QR = (await import('qrcode')).default
-            const { tmpdir } = await import('node:os')
             const { execSync } = await import('node:child_process')
-            const pngPath = `${tmpdir()}/yomi-login-qr.png`
-            await QR.toFile(pngPath, url, { width: 280, margin: 2 })
             if (process.platform === 'darwin') {
               execSync(`open ${JSON.stringify(pngPath)}`, { timeout: 5000 })
             } else if (process.platform === 'linux') {
@@ -168,14 +191,15 @@ export async function cliLogin(argv: string[]): Promise<number> {
             console.log(
               `[Yomi] QR code opened in your image viewer (${pngPath}) — scan it with the LINE app on your phone.`,
             )
-            console.log(`[Yomi] QR URL (fallback if scanning fails):\n${url}`)
+            console.log(`[Yomi] URL fallback: ${url}`)
+            return
           } catch (error: any) {
             console.log(
               `[Yomi] (QR image viewer unavailable: ${error?.message ?? error} — use the terminal QR or URL below)`,
             )
           }
-          // Fallback: compact terminal QR (26x51 — the ASCII floor for this
-          // payload; the PNG above is the primary scan target).
+          // Last resort: compact terminal QR (26x51 — the ASCII floor for
+          // this payload).
           try {
             const mod = await import('qrcode-terminal')
             const renderer = (mod as any).default ?? mod
