@@ -1,0 +1,229 @@
+/**
+ * LINE QR Login — Orchestrator (ForSecure flow, LINE 26+).
+ *
+ * Flow:
+ *   1. createSession → authSessionId
+ *   2. createQrCodeForSecure → callbackUrl + polling params + nonce
+ *   3. QR secret (NaCl keypair) → public key appended to the callback URL, so
+ *      the primary device encrypts its E2EE keychain into the login result
+ *   4. (user scans the QR on the phone and approves)
+ *   5. checkQrCodeVerified → verifyCertificate | createPinCode +
+ *      checkPinCodeVerified
+ *   6. qrCodeLoginV2ForSecure (echoes the nonce) → token + certificate + mid
+ *      + e2eeInfo
+ *
+ * Why QR exists: the passwordless (secpwless) flow's phone-side prompt
+ * stopped being delivered for third-party clients (issue #8), and the
+ * passwordless endpoint is desktop-only, so a QR-registered session can
+ * also occupy a non-desktop client slot that does not collide with the
+ * official LINE desktop app (issue #6). The client identity presented
+ * during the flow is whatever YOMI_LINE_APP says (see core/config.ts) —
+ * `ANDROIDSECONDARY\t<ver>\tAndroid\t<os>` is the proven working type.
+ *
+ * E2EE: the QR secret IS the login secret — the same shape the passwordless
+ * flow produces (secretKey + e2eeInfo{encryptedKeyChain, serverPublicKey}),
+ * so the existing initE2EE bootstrap decrypts and imports the keychain
+ * unchanged. Reference for the key transfer: evex-dev/linejs e2ee module
+ * (createSqrSecret / decodeE2EEKeyV1 — sharedKey → SHA-256 "Key"/"IV" →
+ * AES-256-CBC), which Yomi's core decryptKeyChain already implements.
+ */
+
+import { Buffer } from 'node:buffer'
+import { EventEmitter } from 'node:events'
+import { copyFileSync, existsSync } from 'node:fs'
+import nacl from 'tweetnacl'
+import { yomiDataPath } from '../../../util/data-dir.js'
+import { sendRequest } from '../../client/transport.js'
+import { LINE_APP_CONFIG } from '../../core/config.js'
+import {
+  checkPinCodeVerifiedQr,
+  checkQrCodeVerifiedQr,
+  createPinCodeQr,
+  createQrCodeForSecureQr,
+  createSessionQr,
+  qrCodeLoginV2ForSecureQr,
+  verifyCertificateQr,
+} from './steps.js'
+
+/**
+ * Resolve a data-dir file path — the QR flow needs it for the credentials
+ * backup (the same store the CredentialStore persists to).
+ */
+function dataFilePath(name: string): string {
+  return yomiDataPath(name)
+}
+
+/**
+ * Back up the current credentials file before a new login overwrites it.
+ *
+ * A QR login REPLACES the persisted session (new token, possibly a new
+ * client type). The backup is the rollback path: restoring the backup file
+ * and restarting returns the previous session — which still works when the
+ * new login used a non-colliding client type (see issue #6).
+ */
+export function backupCredentials(): string | null {
+  const path = dataFilePath('line-credentials.json')
+  if (!existsSync(path)) return null
+  const backup = `${path}.bak-${new Date().toISOString().replace(/[:.]/g, '-')}`
+  copyFileSync(path, backup)
+  return backup
+}
+
+const QR_POLL_TIMEOUT_MS = 65_000
+
+const DEFAULT_CONFIG = {
+  ...LINE_APP_CONFIG,
+  pollTimeout: QR_POLL_TIMEOUT_MS,
+}
+
+/**
+ * Handles the LINE QR login flow.
+ * Emits events: session, qrCreated, pinCreated, loginComplete, error
+ */
+export class LineQrLogin extends EventEmitter {
+  public config: any
+  public sessionId: string | null
+  public secretKey: Buffer | null
+  public publicKey: Buffer | null
+  public aborted: boolean
+  public seq: number
+
+  constructor(config = {}) {
+    super()
+    this.config = { ...DEFAULT_CONFIG, ...config }
+    this.sessionId = null
+    this.secretKey = null
+    this.publicKey = null
+    this.aborted = false
+    this.seq = 1
+  }
+
+  /** Abort the login process. */
+  abort(): void {
+    this.aborted = true
+    this.emit('abort')
+  }
+
+  /**
+   * Run the full QR login flow.
+   *
+   * @param savedQrCert - Previously saved QR certificate for skip-PIN
+   * @returns Login result shaped like the passwordless result (same
+   *   fields the service's initializeFromLogin and initE2EE consume).
+   */
+  async login(savedQrCert?: string) {
+    this.aborted = false
+
+    // Step 1: Session
+    this.sessionId = await createSessionQr(this as any)
+    this.emit('session', this.sessionId)
+
+    // Step 2: QR code + E2EE secret
+    const { callbackUrl, maxCount, intervalSec, nonce } =
+      await createQrCodeForSecureQr(this as any, this.sessionId)
+    const keyPair = nacl.box.keyPair()
+    this.secretKey = Buffer.from(keyPair.secretKey)
+    this.publicKey = Buffer.from(keyPair.publicKey)
+    const secretParam = encodeURIComponent(this.publicKey.toString('base64'))
+    const qrUrl = `${callbackUrl}?secret=${secretParam}&e2eeVersion=1`
+    this.emit('qrCreated', qrUrl)
+
+    // Step 3: Wait for scan + approval
+    if (
+      !(await checkQrCodeVerifiedQr(
+        this as any,
+        this.sessionId,
+        maxCount,
+        intervalSec,
+      ))
+    ) {
+      throw new Error('QR scan not confirmed within the polling window')
+    }
+
+    // Step 4: Certificate fast-path, else PIN
+    let pinVerified = true
+    try {
+      pinVerified = await verifyCertificateQr(
+        this as any,
+        this.sessionId,
+        savedQrCert || '',
+      )
+    } catch {
+      pinVerified = false
+    }
+    if (!pinVerified) {
+      const pin = await createPinCodeQr(this as any, this.sessionId)
+      this.emit('pinCreated', pin)
+      if (
+        !(await checkPinCodeVerifiedQr(
+          this as any,
+          this.sessionId,
+          maxCount,
+          intervalSec,
+        ))
+      ) {
+        // Same failure class as the passwordless flow's undelivered prompt —
+        // say what happened instead of implying user error.
+        throw new Error(
+          'The PIN was issued, but LINE never reported it as entered. ' +
+            'If no PIN prompt appeared on your primary phone, see ' +
+            'https://github.com/RikaiDev/yomi/issues/8',
+        )
+      }
+      this.emit('pinVerified')
+    }
+
+    // Step 5: Complete
+    const qrResult = await qrCodeLoginV2ForSecureQr(
+      this as any,
+      this.sessionId,
+      nonce,
+    )
+
+    const result = {
+      authToken: qrResult.accessToken,
+      refreshToken: qrResult.refreshToken,
+      certificate: qrResult.certificate,
+      mid: qrResult.mid,
+      tokenIssueTimeEpochSec: qrResult.tokenIssueTimeEpochSec,
+      durationUntilRefreshInSec: qrResult.durationUntilRefreshInSec,
+      // The QR secret plays the login-secret role: initE2EE derives the
+      // keychain decryption key from it (sharedKey with
+      // e2eeInfo.serverPublicKey — the public key we put in the QR URL).
+      secretKey: this.secretKey,
+      publicKey: this.publicKey,
+      e2eeInfo: qrResult.e2eeInfo,
+      e2eeKeyChain: qrResult.e2eeInfo?.encryptedKeyChain ?? null,
+      nonce,
+    }
+
+    this.emit('loginComplete', result)
+    return result
+  }
+
+  // ─── Transport (used by steps via QrContext interface) ─────
+
+  /**
+   * Send a QR request to the login plane.
+   */
+  sendQr(data: Buffer | Uint8Array) {
+    return sendRequest(this.config.host, this.config.qrPath, data, {}, 30_000, {
+      logger: this.config?.startupFlowLogger || this.config?.logger,
+    })
+  }
+
+  /**
+   * Send a QR long-poll. The auth session id rides `x-line-access`, the
+   * server holds the hop for `x-lst` milliseconds.
+   */
+  sendQrLongPoll(data: Buffer | Uint8Array, sqr: string, intervalMs: number) {
+    return sendRequest(
+      this.config.host,
+      this.config.qrLongPollPath,
+      data,
+      { 'X-Line-Access': sqr, 'x-lst': String(intervalMs) },
+      intervalMs + 5000,
+      { logger: this.config?.startupFlowLogger || this.config?.logger },
+    )
+  }
+}

@@ -68,9 +68,16 @@ export const LINE_APP_CONFIG = {
   pwlessPath: '/acct/lgn/secpwless/v1',
   pwlessLongPollPath: '/acct/lp/lgn/secpwless/v1',
 
-  // Client identification — matches real LINE desktop format
-  lineApp: `DESKTOPMAC\t${LINE_VERSION}\tMAC\t${MACOS_VER}`,
-  userAgent: `Line/${LINE_VERSION}`,
+  // Client identification — matches real LINE desktop format.
+  // YOMI_LINE_APP overrides the whole header (issue #6): a QR login as
+  // `ANDROIDSECONDARY\t<ver>\tAndroid\t<os>` registers a session that does
+  // not collide with the official desktop app. The same value must be set
+  // wherever the session is USED (daemon included) — the identity is
+  // process-wide by design.
+  lineApp:
+    process.env.YOMI_LINE_APP ||
+    `DESKTOPMAC\t${LINE_VERSION}\tMAC\t${MACOS_VER}`,
+  userAgent: process.env.YOMI_USER_AGENT || `Line/${LINE_VERSION}`,
 
   // Device info shown on phone during secondary-device approval.
   systemName: os.hostname() || 'yomi',

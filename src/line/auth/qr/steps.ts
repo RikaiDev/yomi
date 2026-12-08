@@ -1,0 +1,214 @@
+/**
+ * LINE QR Login Protocol Steps (ForSecure flow, LINE 26+).
+ *
+ * Flow: createSession → createQrCodeForSecure → (user scans + approves) →
+ *       verifyCertificate | createPinCode+checkPinCodeVerified →
+ *       qrCodeLoginV2ForSecure
+ *
+ * Field layouts mirror the reference implementation (evex-dev/linejs
+ * base/login/mod.ts, schema sourced from LINE Android 26.6.2 smali) adapted
+ * to Yomi's Thrift framing. The legacy `createQrCode` RPC still exists but
+ * the server marks its sessions immediately expired — only the ForSecure
+ * variants issue live QR sessions.
+ *
+ * The long-poll paths reuse /acct/lp/lgn/sq/v1, whose `410 + empty body`
+ * expiry the transport already classifies as expected (see
+ * transport.ts isExpectedHttpStatus).
+ */
+
+import {
+  boolField,
+  encodeCallMessage,
+  stringField,
+  structField,
+} from '../../core/thrift/index.js'
+import type { ThriftFieldTuple } from '../../core/thrift/types.js'
+
+/** Default long-poll hops when the server does not specify them. */
+export const QR_POLL_MAX_COUNT = 12
+
+/** Default long-poll hold per hop in seconds (server value wins when sent). */
+export const QR_POLL_INTERVAL_SEC = 30
+
+/** Read one nested field out of a decoded response (yomi decoder shape). */
+function readField(
+  result: { fields?: unknown; error?: unknown } | null,
+  id: number,
+): any {
+  const fields = result?.fields as Record<string, any> | undefined
+  return fields?.[0]?.[id] ?? fields?.[id]
+}
+
+/**
+ * Step 1: Create a QR login session.
+ *
+ * @returns authSessionId echoed by every later step.
+ */
+export async function createSessionQr(ctx: any): Promise<string> {
+  const data = encodeCallMessage('createSession', ctx.seq++, [])
+  const result = await ctx.sendQr(data)
+  const sqr = readField(result, 1)
+  if (!sqr) {
+    throw new Error(`createSession (qr) failed: ${JSON.stringify(result)}`)
+  }
+  return sqr
+}
+
+/**
+ * Step 2: Create the ForSecure QR code.
+ *
+ * @returns callbackUrl, longPollingMaxCount, longPollingIntervalSec, nonce —
+ *   per CreateQrCodeForSecureResponse (oc4.i, LINE Android 26.6.2).
+ */
+export async function createQrCodeForSecureQr(
+  ctx: any,
+  sqr: string,
+): Promise<{
+  callbackUrl: string
+  maxCount: number
+  intervalSec: number
+  nonce: string
+}> {
+  const fields: ThriftFieldTuple[] = [structField(1, [stringField(1, sqr)])]
+  const data = encodeCallMessage('createQrCodeForSecure', ctx.seq++, fields)
+  const result = await ctx.sendQr(data)
+  const callbackUrl = readField(result, 1)
+  if (!callbackUrl) {
+    throw new Error(`createQrCodeForSecure failed: ${JSON.stringify(result)}`)
+  }
+  // Generous fallbacks when the server omits the polling parameters.
+  return {
+    callbackUrl,
+    maxCount: Number(readField(result, 2)) || QR_POLL_MAX_COUNT,
+    intervalSec: Number(readField(result, 3)) || QR_POLL_INTERVAL_SEC,
+    nonce: String(readField(result, 4) ?? ''),
+  }
+}
+
+/**
+ * Step 3: Long-poll until the QR is scanned and approved on the phone.
+ *
+ * A timed-out hop (410/timeout — the transport already classifies it) means
+ * "no user action yet"; keep polling up to maxCount. Any other error is fatal.
+ */
+export async function checkQrCodeVerifiedQr(
+  ctx: any,
+  sqr: string,
+  maxCount: number,
+  intervalSec: number,
+): Promise<boolean> {
+  for (let i = 0; i < maxCount; i++) {
+    if (ctx.aborted) return false
+    const fields: ThriftFieldTuple[] = [structField(1, [stringField(1, sqr)])]
+    const data = encodeCallMessage('checkQrCodeVerified', ctx.seq++, fields)
+    const result = await ctx.sendQrLongPoll(data, sqr, intervalSec * 1000)
+    if (result.error) continue
+    if (result.fields && Object.keys(result.fields).length > 0) return true
+  }
+  return false
+}
+
+/**
+ * Step 4a: Try the stored QR certificate (skips the PIN when valid).
+ *
+ * @returns True when the certificate was accepted.
+ */
+export async function verifyCertificateQr(
+  ctx: any,
+  sqr: string,
+  cert: string,
+): Promise<boolean> {
+  const fields: ThriftFieldTuple[] = [
+    structField(1, [stringField(1, sqr), stringField(2, cert || '')]),
+  ]
+  const data = encodeCallMessage('verifyCertificate', ctx.seq++, fields)
+  const result = await ctx.sendQr(data)
+  return Boolean(readField(result, 1) || readField(result, 0))
+}
+
+/**
+ * Step 4b: Issue the PIN shown on the primary device after a QR scan.
+ */
+export async function createPinCodeQr(ctx: any, sqr: string): Promise<string> {
+  const fields: ThriftFieldTuple[] = [structField(1, [stringField(1, sqr)])]
+  const data = encodeCallMessage('createPinCode', ctx.seq++, fields)
+  const result = await ctx.sendQr(data)
+  const pin = readField(result, 1)
+  if (!pin) {
+    throw new Error(`createPinCode failed: ${JSON.stringify(result)}`)
+  }
+  return pin
+}
+
+/**
+ * Step 4c: Long-poll until the PIN is entered on the phone.
+ */
+export async function checkPinCodeVerifiedQr(
+  ctx: any,
+  sqr: string,
+  maxCount: number,
+  intervalSec: number,
+): Promise<boolean> {
+  for (let i = 0; i < maxCount; i++) {
+    if (ctx.aborted) return false
+    const fields: ThriftFieldTuple[] = [structField(1, [stringField(1, sqr)])]
+    const data = encodeCallMessage('checkPinCodeVerified', ctx.seq++, fields)
+    const result = await ctx.sendQrLongPoll(data, sqr, intervalSec * 1000)
+    if (result.error) continue
+    if (result.fields && !readField(result, 1)) return true
+  }
+  return false
+}
+
+/**
+ * Step 5: Complete the login — echo the nonce, exchange the session for the
+ * auth token.
+ *
+ * Response per QrCodeLoginV2Response (oc4.q): 1 certificate, 3 tokenInfo
+ * ([1] accessToken, [2] refreshToken, [3] issue time, [6] duration), 4 mid,
+ * 6 metaData (map<string,string>, carries e2eeInfo when the QR URL carried
+ * our E2EE public key).
+ */
+export async function qrCodeLoginV2ForSecureQr(
+  ctx: any,
+  sqr: string,
+  nonce: string,
+): Promise<any> {
+  const fields: ThriftFieldTuple[] = [
+    structField(1, [
+      stringField(1, sqr),
+      stringField(2, ctx.config.systemName),
+      stringField(3, ctx.config.modelName),
+      boolField(4, true),
+      stringField(5, nonce),
+    ]),
+  ]
+  const data = encodeCallMessage('qrCodeLoginV2ForSecure', ctx.seq++, fields)
+  const result = await ctx.sendQr(data)
+  const certificate = readField(result, 1)
+  const tokenInfo = readField(result, 3)
+  const accessToken = tokenInfo?.[1]
+  if (!accessToken) {
+    throw new Error(`qrCodeLoginV2ForSecure failed: ${JSON.stringify(result)}`)
+  }
+  const metaData = readField(result, 6)
+  let e2eeInfo: any = null
+  const rawE2eeInfo = metaData?.e2eeInfo ?? metaData?.E2EEInfo
+  if (rawE2eeInfo) {
+    try {
+      e2eeInfo =
+        typeof rawE2eeInfo === 'string' ? JSON.parse(rawE2eeInfo) : rawE2eeInfo
+    } catch {
+      e2eeInfo = null
+    }
+  }
+  return {
+    accessToken,
+    refreshToken: tokenInfo?.[2] ?? null,
+    tokenIssueTimeEpochSec: Number(tokenInfo?.[3]) || null,
+    durationUntilRefreshInSec: Number(tokenInfo?.[6]) || null,
+    certificate: certificate ?? null,
+    mid: readField(result, 4) ?? null,
+    e2eeInfo,
+  }
+}

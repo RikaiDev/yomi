@@ -86,14 +86,19 @@ async function promptFor(
 }
 
 /**
- * Parse `--phone`/`--region` flags out of CLI args.
+ * Parse `--phone`/`--region`/`--qr` flags out of CLI args.
  *
  * @param argv - Arguments following `login`.
- * @returns Parsed phone/region (undefined when not supplied).
+ * @returns Parsed phone/region (undefined when not supplied) and the qr flag.
  */
-function parseLoginArgs(argv: string[]): { phone?: string; region?: string } {
+function parseLoginArgs(argv: string[]): {
+  phone?: string
+  region?: string
+  qr: boolean
+} {
   let phone: string | undefined
   let region: string | undefined
+  let qr = false
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--phone') {
       phone = argv[i + 1]
@@ -101,9 +106,11 @@ function parseLoginArgs(argv: string[]): { phone?: string; region?: string } {
     } else if (argv[i] === '--region') {
       region = argv[i + 1]
       i++
+    } else if (argv[i] === '--qr') {
+      qr = true
     }
   }
-  return { phone, region }
+  return { phone, region, qr }
 }
 
 /**
@@ -134,6 +141,56 @@ export async function cliLogin(argv: string[]): Promise<number> {
     console.error(`[Yomi] service error: ${error?.message ?? String(error)}`),
   )
   try {
+    // QR path: no phone/region needed — scan, approve, done. The registered
+    // client identity comes from YOMI_LINE_APP (see core/config.ts); an
+    // ANDROIDSECONDARY value keeps the official desktop app signed in (#6),
+    // and the QR flow itself is the one still working after the passwordless
+    // prompt delivery change (#8).
+    if (parsed.qr) {
+      console.log(
+        '[Yomi] Starting QR login. Scan the code with the LINE app on your phone, then approve the new device.',
+      )
+      const result = await new Promise<PwlessLoginResult>((resolve, reject) => {
+        service.on('qrCreated', (url: string) => {
+          console.log(
+            `[Yomi] QR URL (open on the phone, or scan the rendered code):\n${url}`,
+          )
+          try {
+            // Optional dependency: renders the QR as terminal blocks.
+            // eslint-disable-next-line @typescript-eslint/no-require-imports
+            const qrcodeTerminal = require('qrcode-terminal')
+            qrcodeTerminal.generate(url, { small: true }, (ascii: string) => {
+              console.log(ascii)
+            })
+          } catch {
+            console.log(
+              '[Yomi] (qrcode-terminal not installed — use the URL above)',
+            )
+          }
+        })
+        service.on('pinCreated', (pin: string) => {
+          console.log(`[Yomi] PIN: ${pin}`)
+          console.log(
+            '[Yomi] Enter this PIN in the LINE app on your primary phone, then approve the new device.',
+          )
+        })
+        service.startQrLogin().then(
+          () => {
+            const profile = service.profile ?? null
+            resolve({
+              mid: profile?.mid ?? null,
+              displayName: profile?.displayName ?? null,
+            })
+          },
+          (error: any) => reject(error),
+        )
+      })
+      console.log(
+        `[Yomi] Login successful. mid=${result.mid ?? 'unknown'} displayName=${result.displayName ?? 'unknown'}`,
+      )
+      return 0
+    }
+
     const phone =
       parsed.phone ||
       (await service.credentialStore?.get?.('line_phone')) ||

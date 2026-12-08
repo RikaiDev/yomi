@@ -2,7 +2,7 @@
  * LINE core auth/session capability.
  */
 
-import { performPwlessLogin } from '../auth/protocol/index.js'
+import { performPwlessLogin, performQrLogin } from '../auth/protocol/index.js'
 import { performLogout } from './auth-session-logout.js'
 import {
   resumeSession as resumeSessionImpl,
@@ -33,6 +33,25 @@ export function createAuthSessionService(
         service,
         phone,
         region,
+        states.LOGGING_IN,
+        states.CONNECTED,
+        states.ERROR,
+      )
+    },
+
+    /**
+     * Start the QR login process (ForSecure flow).
+     *
+     * Alternative to the passwordless flow: no phone number needed, the user
+     * scans the QR and approves on the phone. The registered client identity
+     * comes from the process config (YOMI_LINE_APP) — see issue #6 for why
+     * a non-desktop type matters.
+     *
+     * @returns Promise resolving to the login result.
+     */
+    async startQrLogin(): Promise<any> {
+      return performQrLogin(
+        service,
         states.LOGGING_IN,
         states.CONNECTED,
         states.ERROR,
