@@ -16,6 +16,7 @@
  * transport.ts isExpectedHttpStatus).
  */
 
+import { appendFileSync } from 'node:fs'
 import {
   boolField,
   encodeCallMessage,
@@ -23,6 +24,7 @@ import {
   structField,
 } from '../../core/thrift/index.js'
 import type { ThriftFieldTuple } from '../../core/thrift/types.js'
+import { yomiDataPath } from '../../../util/data-dir.js'
 
 /** Default long-poll hops when the server does not specify them. */
 export const QR_POLL_MAX_COUNT = 12
@@ -65,6 +67,31 @@ function replyError(result: any): { code: number; message: string } | null {
 }
 
 /**
+ * Step-level wire dump: one timestamped line per protocol call. The QR flow
+ * can fail in the session's server-side state, so every call's raw reply and
+ * its time are needed to see the exact ordering of poll hops, PIN creation,
+ * and the final exchange.
+ */
+function dbg(label: string, result: unknown, statusCode?: unknown): void {
+  const now = new Date()
+  const line =
+    `[${now.toISOString()}] ${label} status=${statusCode ?? '-'} ` +
+    `raw=${JSON.stringify(result)}`
+  console.error(
+    `[QR-DEBUG] ${label} t=${now.toISOString().slice(11, 23)} ` +
+      `status=${statusCode ?? '-'} raw=${JSON.stringify(result)}`,
+  )
+  // The trace must survive the process: a CLI login run in the user's own
+  // terminal cannot be pasted back reliably, so every wire record also lands
+  // in the data dir where support tooling can read it.
+  try {
+    appendFileSync(yomiDataPath('qr-login-debug.log'), line + '\n')
+  } catch {
+    // Logging must never break the login flow.
+  }
+}
+
+/**
  * Step 1: Create a QR login session.
  *
  * @returns authSessionId echoed by every later step.
@@ -101,6 +128,7 @@ export async function createQrCodeForSecureQr(
   const fields: ThriftFieldTuple[] = [structField(1, [stringField(1, sqr)])]
   const data = encodeCallMessage('createQrCodeForSecure', ctx.seq++, fields)
   const result = await ctx.sendQr(data)
+  console.error('[QR-DEBUG] createQrCodeForSecure raw:', JSON.stringify(result))
   const err = replyError(result)
   if (err) {
     throw new Error(
@@ -137,6 +165,7 @@ export async function checkQrCodeVerifiedQr(
     const fields: ThriftFieldTuple[] = [structField(1, [stringField(1, sqr)])]
     const data = encodeCallMessage('checkQrCodeVerified', ctx.seq++, fields)
     const result = await ctx.sendQrLongPoll(data, sqr, intervalSec * 1000)
+    dbg('checkQrCodeVerified', result, (result as any).statusCode)
     // A poll hop ends in exactly one of three ways: the server held it open
     // and the QR was scanned (HTTP 200 with a result — verified), the hop
     // expired (410/timeout — keep polling), or a real error reply.
@@ -171,6 +200,7 @@ export async function verifyCertificateQr(
     [structField(1, certFields)],
   )
   const result = await ctx.sendQr(data)
+  dbg('verifyCertificate', result, (result as any).statusCode)
   if (replyError(result)) {
     return false
   }
@@ -184,6 +214,7 @@ export async function createPinCodeQr(ctx: any, sqr: string): Promise<string> {
   const fields: ThriftFieldTuple[] = [structField(1, [stringField(1, sqr)])]
   const data = encodeCallMessage('createPinCode', ctx.seq++, fields)
   const result = await ctx.sendQr(data)
+  dbg('createPinCode', result, (result as any).statusCode)
   const err = replyError(result)
   if (err) {
     throw new Error(`createPinCode failed: [${err.code}] ${err.message}`)
@@ -209,6 +240,7 @@ export async function checkPinCodeVerifiedQr(
     const fields: ThriftFieldTuple[] = [structField(1, [stringField(1, sqr)])]
     const data = encodeCallMessage('checkPinCodeVerified', ctx.seq++, fields)
     const result = await ctx.sendQrLongPoll(data, sqr, intervalSec * 1000)
+    dbg('checkPinCodeVerified', result, (result as any).statusCode)
     // Same three-way hop semantics as the QR-scan poll above. The premature
     // "verified" here was exactly what raced the flow past the human's PIN
     // entry and produced the server's "QR expired" on the final call.
@@ -242,6 +274,7 @@ export async function qrCodeLoginV2ForSecureQr(
   ]
   const data = encodeCallMessage('qrCodeLoginV2ForSecure', ctx.seq++, fields)
   const result = await ctx.sendQr(data)
+  console.error('[QR-DEBUG] qrCodeLoginV2ForSecure raw:', JSON.stringify(result))
   const err = replyError(result)
   if (err) {
     // Error 100 = the QR code's own validity lapsed between issue and this
