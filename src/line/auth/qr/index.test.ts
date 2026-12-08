@@ -37,6 +37,7 @@ function makeStubLogin(
   // by the same counter (QR-scan poll happens before step 3, PIN poll after).
   let step = 0
   const loginShape = () => ({
+    statusCode: 200,
     fields: {
       0: {
         1: 'qr-cert-pem',
@@ -54,7 +55,7 @@ function makeStubLogin(
     },
   })
   stub.sendQr = async () => {
-    const shape = (fields: any) => ({ fields })
+    const shape = (fields: any) => ({ statusCode: 200, fields })
     const s = step++
     if (s === 0) return shape({ 0: { 1: 'sqr-session-1' } })
     if (s === 1)
@@ -73,11 +74,16 @@ function makeStubLogin(
   }
   stub.sendQrLongPoll = async () => {
     if (step < 4) {
-      // QR-scan poll: verified only when the test says so.
-      return overrides.pollVerified === false ? {} : { fields: { 0: {} } }
+      // QR-scan poll: verified (HTTP 200) only when the test says so; a 410
+      // hop means "no scan yet — keep polling".
+      return overrides.pollVerified === false
+        ? { statusCode: 410, fields: {} }
+        : { statusCode: 200, fields: { 0: {} } }
     }
-    // PIN poll: verified only when the test says so; `{}` = keep polling.
-    return overrides.pinPollVerified === false ? {} : { fields: { 0: {} } }
+    // PIN poll: same hop semantics; `{}`/410 = keep polling.
+    return overrides.pinPollVerified === false
+      ? { statusCode: 410, fields: {} }
+      : { statusCode: 200, fields: { 0: {} } }
   }
   return { login, stub }
 }
