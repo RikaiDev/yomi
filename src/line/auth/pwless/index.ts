@@ -138,7 +138,21 @@ export class LinePwlessLogin extends EventEmitter {
       this.emit('pinCreated', pin)
 
       if (!(await checkPinCodeVerified(this as any))) {
-        throw new Error('PIN verification failed or timed out')
+        // The PIN was issued (requestPinCodeVerif succeeded) and the
+        // long-poll expired without an approval. Since 2026-11-21 two
+        // independent reports (TW/Android, JP/iPhone) show the phone-side
+        // PIN prompt never being delivered for third-party passwordless
+        // logins while the official app's QR login still works — a
+        // server-side change, not a wrong PIN or a slow user. Say so
+        // instead of blaming the human (see GitHub issue #8).
+        throw new Error(
+          'The PIN was issued, but LINE never reported it as entered. ' +
+            'If no PIN prompt appeared on your primary phone at all, LINE is ' +
+            'suspected of no longer delivering prompts for third-party ' +
+            'passwordless logins (server-side change — tracked at ' +
+            'https://github.com/RikaiDev/yomi/issues/8). ' +
+            'The official LINE app is unaffected.',
+        )
       }
       this.emit('pinVerified')
     } else {
