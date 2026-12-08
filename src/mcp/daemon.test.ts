@@ -4,6 +4,7 @@
 
 import { describe, expect, test } from 'bun:test'
 import {
+  chmodSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -157,6 +158,65 @@ describe('Yomi MCP Daemon', () => {
       expect(computeDistBuildId(join(dir, 'missing'))).toBeNull()
     } finally {
       rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('a stat-signature cache hit answers without reading file contents', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yomi-dist-'))
+    const file = join(dir, 'a.js')
+    try {
+      writeFileSync(file, 'export const a = 1', 'utf8')
+      const first = computeDistBuildId(dir, { quietMs: 0 })
+      expect(first).toBeTruthy()
+      // Make every file unreadable: the content pass would bail out with null
+      // (readFileSync EACCES mid-walk). A cache hit never opens the files, so
+      // the cached id must come back instead of null.
+      chmodSync(file, 0o000)
+      try {
+        expect(computeDistBuildId(dir, { quietMs: 0 })).toBe(first)
+      } finally {
+        chmodSync(file, 0o644)
+      }
+      // With contents readable again but the mtime bumped by the chmod round
+      // trip, the signature differs → content pass → same id either way.
+      expect(computeDistBuildId(dir, { quietMs: 0 })).toBeTruthy()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('the cache is keyed per quietMs: a 0-window entry never serves the 5s window', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yomi-dist-'))
+    try {
+      writeFileSync(join(dir, 'a.js'), 'export const a = 1', 'utf8')
+      // No quiet window: a stable id exists and is cached under quietMs: 0.
+      const immediate = computeDistBuildId(dir, { quietMs: 0 })
+      expect(immediate).toBeTruthy()
+      // The default window must still see a build in flight (mtime is fresh) —
+      // NOT a cached id from the quietMs: 0 entry.
+      expect(computeDistBuildId(dir)).toBeNull()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('the cache does not cross-pollute between dist directories', () => {
+    const dirA = mkdtempSync(join(tmpdir(), 'yomi-dist-a-'))
+    const dirB = mkdtempSync(join(tmpdir(), 'yomi-dist-b-'))
+    try {
+      writeFileSync(join(dirA, 'a.js'), 'export const a = 1', 'utf8')
+      writeFileSync(join(dirB, 'a.js'), 'export const b = 2', 'utf8')
+      const idA = computeDistBuildId(dirA, { quietMs: 0 })
+      const idB = computeDistBuildId(dirB, { quietMs: 0 })
+      expect(idA).toBeTruthy()
+      expect(idB).toBeTruthy()
+      expect(idA).not.toBe(idB)
+      // dirA again after dirB overwrote the single cache entry: recompute is
+      // correct, not the stale dirB id.
+      expect(computeDistBuildId(dirA, { quietMs: 0 })).toBe(idA)
+    } finally {
+      rmSync(dirA, { recursive: true, force: true })
+      rmSync(dirB, { recursive: true, force: true })
     }
   })
 

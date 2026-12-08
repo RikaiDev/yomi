@@ -307,6 +307,16 @@ export function daemonDistPath(): string {
  * window means `tsc`/`cp` has not finished, and loading or comparing now
  * would snapshot a half-written build.
  *
+ * The full content hash is the source of truth, but every client connect used
+ * to pay it (read + SHA-256 of every file under dist/) just to answer "is the
+ * daemon stale?". A stat-only signature (name+size+mtime per file) now gates
+ * the content pass: on a signature match against the persisted cache the
+ * stored buildId is reused unread. `tsc` writes always bump mtime and size, so
+ * a rebuild can never hide from the signature; the trade — a same-size,
+ * same-mtime content edit would be missed — does not exist for a compiler
+ * output tree. Under swap pressure this also keeps dist/ pages from being
+ * faulted in on every connect.
+ *
  * @param distPath - Absolute build directory to fingerprint.
  * @param options - `quietMs` overrides the write-quiet window (0 for tests).
  * @returns Hex fingerprint, or null when no stable fingerprint is available.
@@ -324,9 +334,13 @@ export function computeDistBuildId(
   } catch {
     return null
   }
-  const hash = createHash('sha256')
+  const sorted = entries.sort()
+
+  // Stat pass: newest mtime for the quiet window + the cheap signature that
+  // gates the expensive content pass.
+  const statHash = createHash('sha256')
   let newestMtime = 0
-  for (const entry of entries.sort()) {
+  for (const entry of sorted) {
     const abs = join(distPath, entry)
     let stat: Stats
     try {
@@ -338,6 +352,50 @@ export function computeDistBuildId(
       continue
     }
     newestMtime = Math.max(newestMtime, stat.mtimeMs)
+    statHash.update(entry)
+    statHash.update('\0')
+    statHash.update(String(stat.size))
+    statHash.update('\0')
+    statHash.update(String(stat.mtimeMs))
+    statHash.update('\0')
+  }
+  if (newestMtime && Math.max(0, Date.now() - newestMtime) < quietMs) {
+    return null
+  }
+  const statFp = statHash.digest('hex')
+
+  const cacheFile = yomiDataPath('dist-fingerprint.json')
+  try {
+    const cache = JSON.parse(readFileSync(cacheFile, 'utf8')) as {
+      distPath?: string
+      quietMs?: number
+      statFp?: string
+      buildId?: string
+    }
+    if (
+      cache.distPath === distPath &&
+      cache.quietMs === quietMs &&
+      cache.statFp === statFp &&
+      typeof cache.buildId === 'string'
+    ) {
+      return cache.buildId
+    }
+  } catch {}
+
+  // Content pass: the source of truth, computed only when the stat signature
+  // says something changed.
+  const hash = createHash('sha256')
+  for (const entry of sorted) {
+    const abs = join(distPath, entry)
+    let stat: Stats
+    try {
+      stat = statSync(abs)
+    } catch {
+      continue
+    }
+    if (!stat.isFile()) {
+      continue
+    }
     hash.update(entry)
     hash.update('\0')
     try {
@@ -347,10 +405,15 @@ export function computeDistBuildId(
     }
     hash.update('\0')
   }
-  if (newestMtime && Math.max(0, Date.now() - newestMtime) < quietMs) {
-    return null
-  }
-  return hash.digest('hex')
+  const buildId = hash.digest('hex')
+  try {
+    writeFileSync(
+      cacheFile,
+      JSON.stringify({ distPath, quietMs, statFp, buildId }),
+      'utf8',
+    )
+  } catch {}
+  return buildId
 }
 
 export interface StartDaemonOptions {
@@ -404,7 +467,8 @@ export function startEventLoopWatchdog(
 ): EventLoopWatchdog {
   const intervalMs = options.intervalMs ?? 5000
   const envStall = process.env.YOMI_WATCHDOG_MAX_STALL_MS
-  const envParsed = envStall !== undefined && envStall !== '' ? parseInt(envStall, 10) : NaN
+  const envParsed =
+    envStall !== undefined && envStall !== '' ? parseInt(envStall, 10) : NaN
   const maxStallMs =
     options.maxStallMs ??
     (Number.isFinite(envParsed) ? envParsed : DEFAULT_WATCHDOG_MAX_STALL_MS)

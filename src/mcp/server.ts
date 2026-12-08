@@ -8,6 +8,8 @@
 
 import { realpathSync } from 'node:fs'
 import {
+  type CallToolResult,
+  type InputRequiredResult,
   type McpRequestContext,
   ResourceNotFoundError,
   Server,
@@ -83,6 +85,7 @@ import {
   toolError,
 } from './handlers/index.js'
 import { getPrivacyPolicyText } from './policy.js'
+import { capToolResultSize } from './result-cap.js'
 import { TOOLS } from './tools.js'
 import {
   LOGIN_UI_RESOURCE_CONTENTS,
@@ -188,7 +191,17 @@ export function createBuildServer(
       return { tools: toolsForClient(TOOLS, true) }
     })
 
-    server.setRequestHandler('tools/call', async (request, ctx) => {
+    // The raw dispatch, exactly as it has always been — extracted only so the
+    // registered handler can cap the serialized size before it hits the wire
+    // (see ./result-cap.ts: one oversized frame kills the whole connection).
+    const handleToolsCall = async (
+      request: {
+        params: { name: string; arguments?: Record<string, unknown> }
+      },
+      ctx: {
+        mcpReq: { envelope?: object; inputResponses?: Record<string, unknown> }
+      },
+    ): Promise<CallToolResult | InputRequiredResult> => {
       const { name } = request.params
       // Tell the background embedding worker that a foreground request is in
       // flight, so it spends its idle budget elsewhere (see
@@ -600,6 +613,10 @@ export function createBuildServer(
         log.error('tool.failed', { error: message, tool: name })
         return toolError(message)
       }
+    }
+
+    server.setRequestHandler('tools/call', async (request, ctx) => {
+      return capToolResultSize(await handleToolsCall(request, ctx))
     })
 
     return server
