@@ -1,6 +1,6 @@
 [package]
 name = "yomi-desktop"
-version = "0.7.9"
+version = "0.7.10"
 edition = "2021"
 description = "AI-first personal communication workspace and tray companion for Yomi"
 
