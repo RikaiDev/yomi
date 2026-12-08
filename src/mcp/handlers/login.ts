@@ -72,8 +72,11 @@ import { jsonText, toolError } from './shared.js'
 
 const log = createCliLogger('Yomi')
 
-/** How long a `login {qr:true}` call waits for the server to issue the QR. */
-const QR_WAIT_TIMEOUT_MS = 20000
+/** How long a `login {qr:true}` call waits for the server to issue the QR.
+ * Under host memory pressure the issuance (two network round-trips) can take
+ * tens of seconds — 20s timed out on the very machine this flow was built
+ * for, so the wait matches the MCP default request budget instead. */
+const QR_WAIT_TIMEOUT_MS = 60000
 
 /**
  * How long yomi's client keeps polling for the device-approval step once a
