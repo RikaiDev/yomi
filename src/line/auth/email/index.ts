@@ -28,6 +28,7 @@ import { LINE_APP_CONFIG } from '../../core/config.js'
 import { computeSharedSecret } from '../../core/e2ee/crypto/crypto-primitives.js'
 import { identityFor } from '../identity.js'
 import type { LoginIdentity } from '../identity.js'
+import { normalizeKeychainMetadata } from './normalize.js'
 import { parseBinaryReply } from './steps.js'
 import {
   aesEcbEncrypt,
@@ -369,17 +370,8 @@ export class LineEmailLogin extends EventEmitter {
     publicKey: Buffer,
   ) {
     const tokenInfo: any = tokenSource.tokenInfo ?? {}
-    // The keychain fields MUST be Buffers: initE2EE's ECDH takes raw bytes,
-    // and the /LF1 JSON strings passed through verbatim once made tweetnacl
-    // reject a 44-character base64 string as a public key ("wrong public
-    // key length"). initE2EE reads the server key as "serverPublicKey";
-    // /LF1 names it "publicKey" — normalize both here.
-    const encryptedKeyChain = keychainMetadata
-      ? Buffer.from(keychainMetadata.encryptedKeyChain, 'base64')
-      : null
-    const serverPublicKey = keychainMetadata
-      ? Buffer.from(keychainMetadata.publicKey, 'base64')
-      : null
+    const { e2eeInfo, e2eeKeyChain } =
+      normalizeKeychainMetadata(keychainMetadata)
     return {
       authToken: tokenSource.authToken ?? tokenInfo[1],
       refreshToken: tokenInfo[2] ?? null,
@@ -396,14 +388,8 @@ export class LineEmailLogin extends EventEmitter {
       // this secret (the same shape the QR flow produces).
       secretKey,
       publicKey,
-      e2eeInfo: keychainMetadata
-        ? {
-            ...keychainMetadata,
-            encryptedKeyChain,
-            serverPublicKey,
-          }
-        : null,
-      e2eeKeyChain: encryptedKeyChain,
+      e2eeInfo,
+      e2eeKeyChain,
       nonce: null,
     }
   }
