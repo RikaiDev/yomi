@@ -47,6 +47,19 @@ interface PwlessContext {
  * @param region - Region code (e.g. TW, JP)
  * @returns Session ID string
  */
+
+/**
+ * Step-level wire dump: timestamped, one line per protocol call. The phone
+ * flow's identity determines which steps the server accepts, so every
+ * call's raw reply and its time are needed to see where a cell diverges.
+ */
+function dbg(label: string, result: unknown): void {
+  const t = new Date().toISOString().slice(11, 23)
+  console.error(
+    `[PWLESS-DEBUG] ${label} t=${t} raw=${JSON.stringify(result, (_k, v) => (typeof v === 'bigint' ? String(v) : v))}`,
+  )
+}
+
 export async function createSession(
   ctx: PwlessContext,
   phone: string,
@@ -57,6 +70,7 @@ export async function createSession(
   ]
   const data = encodeCallMessage('createSession', ctx.seq++, fields)
   const result = await ctx.sendPwless(data)
+  dbg('createSession', result)
   const sid = result?.fields?.[0]?.[1]
   if (!sid) {
     throw new Error(`createSession failed: ${JSON.stringify(result)}`)
@@ -83,7 +97,15 @@ export async function verifyLoginCertificate(
   ]
   const data = encodeCallMessage('verifyLoginCertificate', ctx.seq++, fields)
   const result = await ctx.sendPwless(data)
-  return !!(result?.fields?.[0] && !result?.fields?.[1])
+  dbg('verifyLoginCertificate', result)
+  // An EMPTY success struct ({0: {}}) means "no certificate on file" — the
+  // certificate path only applies when the reply carries real content.
+  // Treating the empty struct as truthy once skipped the entire PIN
+  // verification and the final loginV2 was refused (observed live).
+  const f0 = result?.fields?.[0]
+  const hasContent =
+    f0 && typeof f0 === 'object' && Object.keys(f0).length > 0
+  return Boolean(hasContent && !result?.fields?.[1])
 }
 
 /**
@@ -98,6 +120,7 @@ export async function requestPinCodeVerif(ctx: PwlessContext): Promise<string> {
   ]
   const data = encodeCallMessage('requestPinCodeVerif', ctx.seq++, fields)
   const result = await ctx.sendPwless(data)
+  dbg('requestPinCodeVerif', result)
   const pin = result?.fields?.[0]?.[1]
   if (!pin) {
     throw new Error(`requestPinCodeVerif failed: ${JSON.stringify(result)}`)
@@ -123,6 +146,7 @@ export async function checkPinCodeVerified(
     ]
     const data = encodeCallMessage('checkPinCodeVerified', ctx.seq++, fields)
     const result = await ctx.sendPwlessLongPoll(data)
+  dbg('checkPinCodeVerified', result)
     if (result.error === 'timeout' || result.error) {
       continue
     }
@@ -192,6 +216,7 @@ export async function checkPaakAuthenticated(
     ]
     const data = encodeCallMessage('checkPaakAuthenticated', ctx.seq++, fields)
     const result = await ctx.sendPwlessLongPoll(data)
+  dbg('checkPaakAuthenticated', result)
     if (result.error === 'timeout' || result.error) {
       continue
     }
@@ -215,6 +240,7 @@ export async function getE2eeKey(ctx: PwlessContext): Promise<any> {
   ]
   const data = encodeCallMessage('getE2eeKey', ctx.seq++, fields)
   const result = await ctx.sendPwless(data)
+  dbg('step', result)
   return result?.fields?.[0] ?? null
 }
 
@@ -239,9 +265,13 @@ export async function loginV2(
   ]
   const data = encodeCallMessage('loginV2', ctx.seq++, fields)
   const result = await ctx.sendPwless(data)
+  dbg('step', result)
   if (result?.fields?.[1]) {
     const exc = result.fields[1]
-    throw new Error(`loginV2 failed: code=${exc[1]} msg="${exc[2]}"`)
+    throw new Error(
+      `loginV2 failed (the FINAL exchange — every earlier step passed): code=${exc[1]} msg="${exc[2]}". ` +
+        'If no PIN/approval prompt appeared on this device, the server refused this device type at token issuance.',
+    )
   }
   const rp = result?.fields?.[0]
   if (!rp) {

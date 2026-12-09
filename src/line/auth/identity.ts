@@ -46,6 +46,34 @@ export function identityFor(identity: LoginIdentity): IdentityDetails {
   return identity === 'secondary' ? SECONDARY : primary()
 }
 
+/**
+ * The iPad identity — passes the secpwless createSession gate (probed live:
+ * DESKTOPMAC and IOSIPAD pass; CHROMEOS 403s; ANDROIDSECONDARY is refused
+ * with "update the LINE app" at every version tried). LINE for iPad is a
+ * different app from LINE.app for Mac, so the slot does not collide.
+ */
+const IOSIPAD: IdentityDetails = {
+  clientType: 'IOSIPAD',
+  lineApp: 'IOSIPAD\t26.7.2\tiOS\t18.0',
+  userAgent: 'Line/26.7.2',
+}
+
+/**
+ * The device presented for one matrix cell. Most cells map identity ->
+ * device 1:1; the phone cell's secondary is the exception — secpwless
+ * createSession refuses ANDROIDSECONDARY and CHROMEOS, while IOSIPAD
+ * passes (probed live across hosts and versions).
+ */
+export function deviceFor(
+  identity: LoginIdentity,
+  method: LoginMethod,
+): IdentityDetails {
+  if (method === 'phone' && identity === 'secondary') {
+    return IOSIPAD
+  }
+  return identityFor(identity)
+}
+
 /** The auth-plane path for a login request, per identity. */
 export function authPathFor(identity: LoginIdentity): string {
   return identity === 'secondary' ? '/api/v4p/rs' : '/api/v3p/rs'
@@ -88,8 +116,8 @@ export const LOGIN_MATRIX: MatrixCell[] = [
   {
     identity: 'secondary',
     method: 'phone',
-    status: 'unverified',
-    note: 'CHRLINE runs the same secpwless endpoint for secondary logins; the identity headers are untested',
+    status: 'broken',
+    note: 'the secpwless endpoint refuses PIN issuance for every non-desktop type probed: IOSIPAD passes createSession but requestPinCodeVerif returns [102]; CHROMEOS and WATCHOS 403; ANDROIDSECONDARY, WEAROS and ANDROID return [100] "update the LINE app" — dual login via phone needs a different protocol',
   },
   {
     identity: 'secondary',

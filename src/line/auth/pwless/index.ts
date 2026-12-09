@@ -16,7 +16,7 @@ import { EventEmitter } from 'node:events'
 import nacl from 'tweetnacl'
 import { sendRequest } from '../../client/transport.js'
 import { LINE_APP_CONFIG } from '../../core/config.js'
-import { identityFor } from '../identity.js'
+import { deviceFor } from '../identity.js'
 import { extractE2EEInfo } from '../protocol/login-metadata.js'
 import {
   checkPaakAuthenticated,
@@ -89,7 +89,7 @@ export class LinePwlessLogin extends EventEmitter {
   public secretKey: Buffer | null
   public publicKey: Buffer | null
   public certificate: string | null
-  public identityDetails: ReturnType<typeof identityFor>
+  public identityDetails: ReturnType<typeof deviceFor>
   public aborted: boolean
   public seq: number
 
@@ -102,7 +102,7 @@ export class LinePwlessLogin extends EventEmitter {
     this.certificate = null
     this.aborted = false
     this.seq = 1
-    this.identityDetails = identityFor(this.config.identity ?? 'primary')
+    this.identityDetails = deviceFor(this.config.identity ?? 'primary', 'phone')
   }
 
   /**
@@ -187,14 +187,14 @@ export class LinePwlessLogin extends EventEmitter {
     // The matrix cell's identity decides the presented device type (see
     // ../identity.ts); CHRLINE runs the same secpwless endpoint for
     // secondary logins, so the endpoint is not desktop-only.
-    const identity = identityFor(this.config.identity ?? 'primary')
+    const details = deviceFor(this.config.identity ?? 'primary', 'phone')
     const result = {
       ...loginResult,
       // The registered identity travels with the session (persisted at
       // login, re-presented by every restore).
-      clientType: identity.clientType,
-      lineApp: identity.lineApp,
-      userAgent: identity.userAgent,
+      clientType: details.clientType,
+      lineApp: details.lineApp,
+      userAgent: details.userAgent,
       secretKey: this.secretKey,
       publicKey: this.publicKey,
       e2eeKeyChain: e2eeKeyResult?.encryptedKeyChain ?? null,
