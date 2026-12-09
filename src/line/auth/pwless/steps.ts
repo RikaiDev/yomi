@@ -98,14 +98,14 @@ export async function verifyLoginCertificate(
   const data = encodeCallMessage('verifyLoginCertificate', ctx.seq++, fields)
   const result = await ctx.sendPwless(data)
   dbg('verifyLoginCertificate', result)
-  // An EMPTY success struct ({0: {}}) means "no certificate on file" — the
-  // certificate path only applies when the reply carries real content.
-  // Treating the empty struct as truthy once skipped the entire PIN
-  // verification and the final loginV2 was refused (observed live).
-  const f0 = result?.fields?.[0]
-  const hasContent =
-    f0 && typeof f0 === 'object' && Object.keys(f0).length > 0
-  return Boolean(hasContent && !result?.fields?.[1])
+  // An EMPTY success struct ({0: {}}) is the server ACCEPTING the session
+  // without a certificate: the secpwless verification is the phone-side
+  // PAAK approval, and the PIN path is only a fallback. Reading the empty
+  // struct as "not verified" once routed the flow into requestPinCodeVerif
+  // — which the server correctly refuses ([102]) after a cert-less verify —
+  // and broke the previously working primary phone login (observed live:
+  // the morning run completed PIN-less through PAAK).
+  return !!(result?.fields?.[0] && !result?.fields?.[1])
 }
 
 /**

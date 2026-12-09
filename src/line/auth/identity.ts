@@ -98,8 +98,8 @@ export const LOGIN_MATRIX: MatrixCell[] = [
   {
     identity: 'primary',
     method: 'phone',
-    status: 'broken',
-    note: 'requestPinCodeVerif returns [102] for every identity (observed live 2026-12-09 for DESKTOPMAC and IOSIPAD) — the server-side PIN issuance behind #8 is dead; the email and qr cells generate their own PIN and are unaffected. Not a yomi regression: all seven secpwless wire requests are byte-identical to 0.5.0 (the version the #6 reporter verified end to end)',
+    status: 'verified',
+    note: 'verified live 2026-12-09 (daemon run: PIN-less through PAAK approval, e2ee.init.complete, messages sent); the secpwless verification is the phone-side PAAK, not a PIN',
   },
   {
     identity: 'primary',
@@ -117,7 +117,7 @@ export const LOGIN_MATRIX: MatrixCell[] = [
     identity: 'secondary',
     method: 'phone',
     status: 'broken',
-    note: 'the secpwless PIN issuance is dead for every type: IOSIPAD passes createSession but requestPinCodeVerif returns [102], CHROMEOS and WATCHOS 403 at the gate, ANDROIDSECONDARY/WEAROS/ANDROID return [100] — and DESKTOPMAC now [102]s too, so this is not a type policy but a dead server endpoint (#8)',
+    note: 'runs as IOSIPAD; the flow reaches loginV2 (PAAK + E2EE key all pass) but token issuance is refused code=0 — matching the #6 reporter\'s independent IOSIPAD finding; other types fail earlier (ANDROIDSECONDARY/WEAROS/ANDROID [100], CHROMEOS/WATCHOS 403)',
   },
   {
     identity: 'secondary',
