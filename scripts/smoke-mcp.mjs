@@ -90,8 +90,8 @@ async function verifyEra(expectedEra, supportsApps = false) {
 
     const toolList = await client.listTools()
     const { tools } = toolList
-    if (tools.length !== 51) {
-      throw new Error(`tools/list returned ${tools.length} tools; expected 51`)
+    if (tools.length !== 52) {
+      throw new Error(`tools/list returned ${tools.length} tools; expected 52`)
     }
     if (new Set(tools.map((tool) => tool.name)).size !== tools.length) {
       throw new Error('tools/list returned duplicate tool names')
