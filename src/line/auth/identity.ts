@@ -98,8 +98,8 @@ export const LOGIN_MATRIX: MatrixCell[] = [
   {
     identity: 'primary',
     method: 'phone',
-    status: 'historical',
-    note: 'worked historically; the PIN prompt stopped being delivered (#8)',
+    status: 'broken',
+    note: 'requestPinCodeVerif returns [102] for every identity (observed live 2026-12-09 for DESKTOPMAC and IOSIPAD) — the server-side PIN issuance behind #8 is dead; the email and qr cells generate their own PIN and are unaffected',
   },
   {
     identity: 'primary',
@@ -117,7 +117,7 @@ export const LOGIN_MATRIX: MatrixCell[] = [
     identity: 'secondary',
     method: 'phone',
     status: 'broken',
-    note: 'the secpwless endpoint refuses PIN issuance for every non-desktop type probed: IOSIPAD passes createSession but requestPinCodeVerif returns [102]; CHROMEOS and WATCHOS 403; ANDROIDSECONDARY, WEAROS and ANDROID return [100] "update the LINE app" — dual login via phone needs a different protocol',
+    note: 'the secpwless PIN issuance is dead for every type: IOSIPAD passes createSession but requestPinCodeVerif returns [102], CHROMEOS and WATCHOS 403 at the gate, ANDROIDSECONDARY/WEAROS/ANDROID return [100] — and DESKTOPMAC now [102]s too, so this is not a type policy but a dead server endpoint (#8)',
   },
   {
     identity: 'secondary',
