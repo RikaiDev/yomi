@@ -256,7 +256,10 @@ export function startPendingQrLogin(
   }
 
   const onQrCreated = (url: string) => {
-    pending.qrUrl = url
+    // Write through to the REGISTERED pending object — `pending` is a
+    // separate partial whose qrUrl waitForQr never reads. This lost-write
+    // is why the MCP QR path never surfaced a QR (v0.7.13 .. today).
+    if (pendingQrLogin) pendingQrLogin.qrUrl = url
     resolveQrReady()
   }
   service.once('qrCreated', onQrCreated)

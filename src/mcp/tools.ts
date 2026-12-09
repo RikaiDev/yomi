@@ -37,7 +37,7 @@ export const TOOLS: Tool[] = [
   },
   {
     description:
-      'Finish a login that `login` started on a client without form elicitation — the QR flow (login was called with {qr: true}) or the passwordless PIN flow. No arguments. Call immediately after `login` returns — do not wait for the human. Blocks while they scan/approve (QR) or enter the PIN (skipped if a stored certificate is valid), then returns the profile. Errors if no login is pending.',
+      'Finish a login that `login` started on a client without form elicitation. No arguments. Call immediately after `login` returns — do not wait for the human. Blocks while they scan/approve (QR) or enter the PIN (skipped if a stored certificate is valid), then returns the profile. Relays the PIN when the cell\'s flow issues one. Errors if no login is pending.',
     inputSchema: {
       type: 'object' as const,
       properties: {},

@@ -396,7 +396,7 @@ async function handleLoginQr(
   const qrUrl = await waitForQr(pending, QR_WAIT_TIMEOUT_MS)
   if (!qrUrl) {
     return toolError(
-      'The QR code did not arrive in time — call `login` with {qr: true} again.',
+      'The QR code did not arrive in time — call `login` with {method: "qr"} again.',
     )
   }
   const png = await QRCode.toBuffer(qrUrl, {
@@ -441,11 +441,13 @@ export async function handleLogin(
   } = context
   // The matrix cell address is required — no hidden defaults. The cell's
   // live status is validated before anything opens a session.
-  const identity = args.identity === 'secondary' ? 'secondary' : args.identity === 'primary' ? 'primary' : undefined
+  // The default identity is SECONDARY — it coexists with the official
+  // desktop app; primary evicts it (live-verified 2026-12-09).
+  const identity = args.identity === 'primary' ? 'primary' : 'secondary'
   const method = args.method as 'phone' | 'email' | 'qr' | undefined
-  if (!identity || !method || !['phone', 'email', 'qr'].includes(method)) {
+  if (!method || !['phone', 'email', 'qr'].includes(method)) {
     return toolError(
-      'login needs both `identity` (primary | secondary) and `method` (phone | email | qr) — the matrix cell is the address. Cell status: primary x email verified, secondary x email verified (dual login), primary x phone historical (PIN prompt undelivered, #8), secondary x phone unsupported (desktop-only endpoint), primary x qr historical, secondary x qr broken (server error 4).',
+      'login needs `method` (phone | email | qr). `identity` defaults to secondary (coexists with the official desktop app); pass `identity: "primary"` only if you want the desktop slot instead.',
     )
   }
   try {
@@ -560,8 +562,8 @@ export async function handleLoginComplete() {
   const pending = getPendingLogin()
   if (!pending) {
     return toolError(
-      'No login is pending. Call `login` first to start a passwordless login, or `login` with {qr: true} ' +
-        'for the QR flow. (If you already called `login`, a previous attempt may have finished or its PIN ' +
+      'No login is pending. Call `login` first (e.g. {method: "qr"} or {method: "email"}) ' +
+        'to start a login. (If you already called `login`, a previous attempt may have finished or its PIN ' +
         `code may have expired — LINE only gives the human about ${Math.round(LINE_PIN_CODE_LIFETIME_MS / 1000)} seconds ` +
         '(about 3 minutes) to act on a shown code. Calling `login` again is safe.)',
     )
