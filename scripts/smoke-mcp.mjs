@@ -336,12 +336,22 @@ async function verifyDaemonAutoStart() {
     }
     // The daemon child writes daemon.json asynchronously — poll instead of
     // checking once (the first check raced the child on CI runners).
-    const daemonDeadline = Date.now() + 10_000
+    const daemonDeadline = Date.now() + 20_000
     while (!existsSync(daemonInfoPath) && Date.now() < daemonDeadline) {
       await new Promise((resolve) => setTimeout(resolve, 250))
     }
     if (!existsSync(daemonInfoPath)) {
-      throw new Error('the default CLI path did not auto-start a daemon')
+      // Surface the daemon child's own stderr tail — its failure reason is
+      // invisible otherwise (the child logs to <dataDir>/daemon.log).
+      const logPath = join(dataDir, 'daemon.log')
+      let tail = '(no daemon.log)'
+      try {
+        const lines = readFileSync(logPath, 'utf8').split('\n')
+        tail = lines.slice(-8).join('\n')
+      } catch {}
+      throw new Error(
+        `the default CLI path did not auto-start a daemon\n--- daemon child stderr tail ---\n${tail}`,
+      )
     }
     const daemon = JSON.parse(readFileSync(daemonInfoPath, 'utf8'))
     if (!daemon.pid || daemon.pid <= 0) {
