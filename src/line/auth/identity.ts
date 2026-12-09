@@ -99,7 +99,7 @@ export const LOGIN_MATRIX: MatrixCell[] = [
     identity: 'primary',
     method: 'phone',
     status: 'broken',
-    note: 'requestPinCodeVerif returns [102] for every identity (observed live 2026-12-09 for DESKTOPMAC and IOSIPAD) — the server-side PIN issuance behind #8 is dead; the email and qr cells generate their own PIN and are unaffected',
+    note: 'requestPinCodeVerif returns [102] for every identity (observed live 2026-12-09 for DESKTOPMAC and IOSIPAD) — the server-side PIN issuance behind #8 is dead; the email and qr cells generate their own PIN and are unaffected. Not a yomi regression: all seven secpwless wire requests are byte-identical to 0.5.0 (the version the #6 reporter verified end to end)',
   },
   {
     identity: 'primary',
