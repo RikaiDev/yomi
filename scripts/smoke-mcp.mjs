@@ -334,6 +334,12 @@ async function verifyDaemonAutoStart() {
     if (client.getProtocolEra() !== 'modern') {
       throw new Error('daemon-backed client did not negotiate the modern era')
     }
+    // The daemon child writes daemon.json asynchronously — poll instead of
+    // checking once (the first check raced the child on CI runners).
+    const daemonDeadline = Date.now() + 10_000
+    while (!existsSync(daemonInfoPath) && Date.now() < daemonDeadline) {
+      await new Promise((resolve) => setTimeout(resolve, 250))
+    }
     if (!existsSync(daemonInfoPath)) {
       throw new Error('the default CLI path did not auto-start a daemon')
     }
