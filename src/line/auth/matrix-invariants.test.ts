@@ -221,7 +221,7 @@ describe('secondary x qr keychain (field 10)', () => {
         4: 'mid-synthetic-for-tests',
         10: {
           encryptedKeyChain:
-            'c3ludGhldGljS2V5Y2hhaW5CbG9iTWFya2Vy',,
+            'c3ludGhldGljS2V5Y2hhaW5CbG9iTWFya2Vy',
           hashKeyChain: 'aGFzaEhhc2hWYWx1ZUVuY29kZWQ=',
           keyId: '5655771',
           publicKey: 'AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=',

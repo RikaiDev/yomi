@@ -115,7 +115,12 @@ describe('LineQrLogin', () => {
     expect(result.tokenIssueTimeEpochSec).toBe(1700000000)
     expect(result.durationUntilRefreshInSec).toBe(86400)
     expect(Buffer.isBuffer(result.secretKey)).toBe(true)
-    expect(result.e2eeInfo.encryptedKeyChain).toBe('AAECAw==')
+    // The keychain is normalized to a Buffer for initE2EE's ECDH (the
+    // base64 strings once failed tweetnacl's key-length check).
+    expect(Buffer.isBuffer(result.e2eeInfo.encryptedKeyChain)).toBe(true)
+    expect(result.e2eeInfo.encryptedKeyChain.toString('base64')).toBe(
+      'AAECAw==',
+    )
     expect(result.e2eeInfo.keyId).toBe(3)
     expect(result.nonce).toBe('nonce-abc')
   })
