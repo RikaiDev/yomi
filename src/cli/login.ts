@@ -15,6 +15,7 @@ import {
   renderMatrix,
 } from '../line/auth/identity.js'
 import type { LoginIdentity, LoginMethod } from '../line/auth/identity.js'
+import { normalizePhoneInput } from '../line/auth/phone-region.js'
 import { LineProtocolService } from '../line/core/service.js'
 
 /** Result of a successful login. */
@@ -166,13 +167,33 @@ async function runCell(
   }
 
   if (method === 'phone') {
-    const phone =
-      (await service.credentialStore?.get?.('line_phone')) ||
-      (await promptFor(rl, 'LINE phone number (E.164, e.g. +8869XXXXXXXX)'))
-    const region =
-      (await service.credentialStore?.get?.('line_region')) ||
-      (await promptFor(rl, 'Region code (e.g. TW, JP, TH, ID, US)'))
-    return runPwlessLogin(service, identity, phone, region, {
+    // One prompt for both: a local number (09...) reuses the remembered
+    // region, an international number (+886...) derives it from the country
+    // code — the region is asked only when neither can supply it.
+    const persistedRegion = await service.credentialStore?.get?.('line_region')
+    const persistedPhone = await service.credentialStore?.get?.('line_phone')
+    const raw = await promptFor(
+      rl,
+      `LINE phone number (09... or +886..., e.g. ${persistedPhone ?? '+8869XXXXXXXX'})`,
+    )
+    const normalized = normalizePhoneInput(raw, persistedRegion)
+    if ('error' in normalized) {
+      console.error(`[Yomi] ${normalized.error}`)
+      const region = await promptFor(rl, 'Region code (e.g. TW, JP, TH, ID, US)')
+      const retry = normalizePhoneInput(raw, persistedRegion, region)
+      if ('error' in retry) {
+        throw new Error(retry.error)
+      }
+      return runPwlessLogin(service, identity, retry.phone, retry.region, {
+        onPin: (pin) => {
+          console.log(`[Yomi] PIN: ${pin}`)
+          console.log(
+            '[Yomi] Enter this PIN in the LINE app on your primary phone, then approve the new device.',
+          )
+        },
+      })
+    }
+    return runPwlessLogin(service, identity, normalized.phone, normalized.region, {
       onPin: (pin) => {
         console.log(`[Yomi] PIN: ${pin}`)
         console.log(
