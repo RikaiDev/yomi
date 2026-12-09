@@ -231,7 +231,10 @@ async function verifyMrtrLogin() {
 
   try {
     await client.connect(transport)
-    const result = await client.callTool({ name: 'login', arguments: {} })
+    const result = await client.callTool({
+      name: 'login',
+      arguments: { identity: 'primary', method: 'phone' },
+    })
     if (prompts.length !== 1) {
       throw new Error(
         `login asked for ${prompts.length} elicitations; expected 1 (the pre-flight form)`,
@@ -345,7 +348,10 @@ async function verifyDaemonAutoStart() {
     if (!tools.tools.some((tool) => tool.name === 'search_contact')) {
       throw new Error('daemon-backed tools/list is missing search_contact')
     }
-    const result = await client.callTool({ name: 'login', arguments: {} })
+    const result = await client.callTool({
+      name: 'login',
+      arguments: { identity: 'primary', method: 'phone' },
+    })
     if (prompts.length !== 1) {
       throw new Error(
         `daemon-backed login asked for ${prompts.length} elicitations; expected 1`,
