@@ -111,7 +111,7 @@ export const LOGIN_MATRIX: MatrixCell[] = [
     identity: 'primary',
     method: 'qr',
     status: 'verified',
-    note: 'verified live 2026-12-09 on the legy edge (the stored phone-login certificate was accepted, PIN skipped; JWT cmode SECONDARY)',
+    note: 'verified live 2026-12-09 on the legy edge (PIN skipped via the stored certificate; EVICTS the official desktop app despite cmode SECONDARY — live-verified). Default to the secondary cell for coexistence',
   },
   {
     identity: 'secondary',

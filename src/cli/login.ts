@@ -136,13 +136,14 @@ async function askCell(
   if (m && !['phone', 'email', 'qr'].includes(m)) {
     throw new Error(`unknown method "${m}" — phone | email | qr`)
   }
-  if (!id) {
-    const answer = await promptFor(rl, 'Identity (primary/secondary)')
-    id = answer as LoginIdentity
-  }
   if (!m) {
     const answer = await promptFor(rl, 'Method (phone/email/qr)')
     m = answer as LoginMethod
+  }
+  if (!id) {
+    // The default identity is SECONDARY: it coexists with the official
+    // desktop app (issue #6). primary evicts it — live-verified 2026-12-09.
+    id = 'secondary'
   }
   if (!['primary', 'secondary'].includes(id!)) {
     throw new Error(`unknown identity "${id}" — primary | secondary`)

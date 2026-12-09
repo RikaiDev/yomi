@@ -22,7 +22,7 @@ export const TOOLS: Tool[] = [
           type: 'string',
           enum: ['primary', 'secondary'],
           description:
-            'The device slot to register: primary = DESKTOPMAC (collides with the official desktop app), secondary = ANDROIDSECONDARY (coexists with it).',
+            'The device slot to register. Default SECONDARY (ANDROIDSECONDARY — coexists with the official desktop app; live-verified). primary = DESKTOPMAC: evicts the official desktop app (live-verified 2026-12-09).',
         },
         method: {
           type: 'string',
@@ -31,7 +31,7 @@ export const TOOLS: Tool[] = [
             'How to authenticate: phone = number + region + PIN (primary only), email = account email + password + PIN, qr = scan a QR image. Email and qr do not need the primary-device secondary-login setting that phone depends on.',
         },
       },
-      required: ['identity', 'method'],
+      required: ['method'],
     },
     name: 'login',
   },
