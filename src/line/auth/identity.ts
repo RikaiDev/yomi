@@ -110,8 +110,8 @@ export const LOGIN_MATRIX: MatrixCell[] = [
   {
     identity: 'primary',
     method: 'qr',
-    status: 'unverified',
-    note: 'never completed through this flow; untested on the legy edge',
+    status: 'verified',
+    note: 'verified live 2026-12-09 on the legy edge (the stored phone-login certificate was accepted, PIN skipped; JWT cmode SECONDARY)',
   },
   {
     identity: 'secondary',
