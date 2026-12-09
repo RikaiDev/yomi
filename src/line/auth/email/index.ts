@@ -369,6 +369,17 @@ export class LineEmailLogin extends EventEmitter {
     publicKey: Buffer,
   ) {
     const tokenInfo: any = tokenSource.tokenInfo ?? {}
+    // The keychain fields MUST be Buffers: initE2EE's ECDH takes raw bytes,
+    // and the /LF1 JSON strings passed through verbatim once made tweetnacl
+    // reject a 44-character base64 string as a public key ("wrong public
+    // key length"). initE2EE reads the server key as "serverPublicKey";
+    // /LF1 names it "publicKey" — normalize both here.
+    const encryptedKeyChain = keychainMetadata
+      ? Buffer.from(keychainMetadata.encryptedKeyChain, 'base64')
+      : null
+    const serverPublicKey = keychainMetadata
+      ? Buffer.from(keychainMetadata.publicKey, 'base64')
+      : null
     return {
       authToken: tokenSource.authToken ?? tokenInfo[1],
       refreshToken: tokenInfo[2] ?? null,
@@ -385,12 +396,14 @@ export class LineEmailLogin extends EventEmitter {
       // this secret (the same shape the QR flow produces).
       secretKey,
       publicKey,
-      // initE2EE reads the server key as "serverPublicKey"; /LF1 names it
-      // "publicKey" — normalize here so the keychain bootstraps.
       e2eeInfo: keychainMetadata
-        ? { ...keychainMetadata, serverPublicKey: keychainMetadata.publicKey }
+        ? {
+            ...keychainMetadata,
+            encryptedKeyChain,
+            serverPublicKey,
+          }
         : null,
-      e2eeKeyChain: keychainMetadata?.encryptedKeyChain ?? null,
+      e2eeKeyChain: encryptedKeyChain,
       nonce: null,
     }
   }
