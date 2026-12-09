@@ -65,6 +65,37 @@ switch (cmd) {
     const code = await cliLogin(args.slice(1));
     process.exit(code);
   }
+  case 'status': {
+    const { LineProtocolService } = await load('line/core/service');
+    const service = new LineProtocolService();
+    const store = service.credentialStore;
+    const mid = await store?.get?.('line_mid');
+    const clientType = await store?.get?.('line_client_type');
+    const issue = Number((await store?.get?.('line_token_issue_time_epoch_sec')) || 0);
+    const duration = Number((await store?.get?.('line_token_duration_until_refresh_sec')) || 0);
+    if (!mid) {
+      console.log('[Yomi] No session. Run `yomi login <identity> <method>` to sign in.');
+      process.exit(0);
+    }
+    const expiry = issue + duration ? new Date((issue + duration) * 1000).toISOString() : 'unknown';
+    console.log(JSON.stringify({ mid, clientType, tokenRefreshDue: expiry }, null, 2));
+    process.exit(0);
+  }
+  case 'logout': {
+    const { LineProtocolService } = await load('line/core/service');
+    const service = new LineProtocolService();
+    service.on('error', (error) =>
+      console.error(`[Yomi] service error: ${error?.message ?? error}`),
+    );
+    const hadSession = Boolean(service.client);
+    await service.logout();
+    console.log(
+      hadSession
+        ? '[Yomi] Logged out from LINE. Credentials cleared; run `yomi login` to sign in again.'
+        : '[Yomi] No live session — already logged out.',
+    );
+    process.exit(0);
+  }
   case 'setup-mcp':
   case 'integrate': {
     const { integrateAllClients, integrateClient, getClientTargets } = await load('mcp/integrator');

@@ -1,28 +1,29 @@
 /**
- * Shared LINE passwordless-login core, plus the TTY front-end for it.
+ * The login matrix's TTY front-end.
  *
- * `runPwlessLogin` is the ONE login sequence: subscribe to `pinCreated`/
- * `waitingForBiometric`, drive `service.startPwlessLogin`, unsubscribe in a
- * `finally`, and persist the phone/region that succeeded. Every front-end
- * calls it — the MCP `login`/`login_complete` tools (see
- * ../mcp/handlers-login.ts; surfaces the PIN via elicitation on clients
- * that support it, or as a tool-result string with a follow-up
- * `login_complete` call on clients that don't) and `cliLogin` below
- * (surfaces the PIN on stdout, for the guaranteed-to-work `npx @rikaidev/yomi
- * login` path that needs no MCP client at all). No front-end duplicates
- * the sequence itself.
+ * The surface is the matrix itself: `yomi login [identity] [method]` picks a
+ * cell (primary|secondary x phone|email|qr), `yomi login` prints the matrix
+ * with each cell's live status and asks. Legacy flags (--phone/--qr/--email)
+ * are deleted — the cell address is the interface. `runPwlessLogin` stays
+ * the ONE passwordless sequence, shared with the MCP login tools.
  */
 
 import readline from 'node:readline/promises'
+import {
+  assertCellSupported,
+  cellStatus,
+  renderMatrix,
+} from '../line/auth/identity.js'
+import type { LoginIdentity, LoginMethod } from '../line/auth/identity.js'
 import { LineProtocolService } from '../line/core/service.js'
 
-/** Result of a successful passwordless login. */
+/** Result of a successful login. */
 export interface PwlessLoginResult {
   mid: string | null
   displayName: string | null
 }
 
-/** Front-end hooks into the shared login sequence. */
+/** Front-end hooks into the shared passwordless login sequence. */
 export interface PwlessLoginHooks {
   /** Called the moment LINE issues the PIN the human must enter. */
   onPin: (pin: string) => void
@@ -33,9 +34,9 @@ export interface PwlessLoginHooks {
 /**
  * Drive the passwordless (secondary-device) LINE login flow to completion.
  *
- * This is the single login sequence shared by every front-end — do not
- * re-subscribe to `pinCreated`/`waitingForBiometric` or call
- * `service.startPwlessLogin` anywhere else.
+ * The single passwordless login sequence — subscribe to `pinCreated`/
+ * `waitingForBiometric`, drive `service.startPwlessLogin`, unsubscribe in a
+ * `finally`. The MCP login tools call this too; no front-end duplicates it.
  *
  * @param service - LineProtocolService (not yet authenticated).
  * @param phone - Phone number in E.164 form.
@@ -55,9 +56,6 @@ export async function runPwlessLogin(
   try {
     await service.startPwlessLogin(phone, region)
     const profile = service.profile ?? null
-    // Persist phone/region once, here in the shared core, so every
-    // front-end's next login is argument-free (and the phone number stops
-    // appearing in the tool-call transcript).
     await service.credentialStore?.set?.('line_phone', phone)
     await service.credentialStore?.set?.('line_region', region)
     return {
@@ -70,13 +68,7 @@ export async function runPwlessLogin(
   }
 }
 
-/**
- * Prompt on stdin for a value when it was not supplied on the command line.
- *
- * @param rl - Open readline interface.
- * @param label - Prompt label.
- * @returns Trimmed user input.
- */
+/** Prompt on stdin for a value. */
 async function promptFor(
   rl: readline.Interface,
   label: string,
@@ -86,11 +78,8 @@ async function promptFor(
 }
 
 /**
- * Prompt for a secret with input echo suppressed while typing.
- *
- * @param rl - Open readline interface.
- * @param label - Prompt label.
- * @returns Trimmed user input.
+ * Prompt for a secret with input echo suppressed while typing. The label
+ * prints visibly; only the typed characters are muted.
  */
 async function promptSecret(
   rl: readline.Interface,
@@ -98,7 +87,6 @@ async function promptSecret(
 ): Promise<string> {
   const output = (rl as any).output
   const originalWrite = output.write.bind(output)
-  // The label prints visibly; only the typed characters are muted.
   originalWrite(`${label}: `)
   output.write = () => true
   try {
@@ -112,203 +100,181 @@ async function promptSecret(
 }
 
 /**
- * Parse `--phone`/`--region`/`--email`/`--qr` flags out of CLI args.
- *
- * @param argv - Arguments following `login`.
- * @returns Parsed phone/region/email (undefined when not supplied) and flags.
+ * Parse the matrix cell address: `login [identity] [method]`.
+ * Flags are gone — a leading `--` argument is rejected with the new usage.
  */
-function parseLoginArgs(argv: string[]): {
-  phone?: string
-  region?: string
-  email?: string
-  qr: boolean
+function parseCellAddress(argv: string[]): {
+  identity?: LoginIdentity
+  method?: LoginMethod
 } {
-  let phone: string | undefined
-  let region: string | undefined
-  let email: string | undefined
-  let qr = false
-  for (let i = 0; i < argv.length; i++) {
-    if (argv[i] === '--phone') {
-      phone = argv[i + 1]
-      i++
-    } else if (argv[i] === '--region') {
-      region = argv[i + 1]
-      i++
-    } else if (argv[i] === '--email') {
-      const next = argv[i + 1]
-      if (next && !next.startsWith('--')) {
-        email = next
-        i++
-      } else {
-        // Flag with no value: prompt for the email interactively.
-        email = ''
-      }
-    } else if (argv[i] === '--qr') {
-      qr = true
-    }
+  const positional = argv.filter((a) => !a.startsWith('--'))
+  if (positional.length !== argv.length || positional.length > 2) {
+    throw new Error(
+      'Usage: yomi login [primary|secondary] [phone|email|qr] — flags are gone, the cell address is the interface',
+    )
   }
-  return { phone, region, email, qr }
+  const [identity, method] = positional
+  return {
+    identity: identity as LoginIdentity | undefined,
+    method: method as LoginMethod | undefined,
+  }
 }
 
-/**
- * TTY front-end: `npx @rikaidev/yomi login [--phone +886...] [--region TW]`.
- *
- * Prints the PIN prominently to stdout (not stderr — there is no MCP
- * client here to hide it from). Falls back to a previously persisted
- * `line_phone`/`line_region` when the corresponding flag is absent, and
- * only prompts on stdin for whatever is still missing after that. Blocks
- * until the flow completes.
- *
- * @param argv - Arguments following `login` on the command line.
- * @returns Process exit code (0 on success).
- */
-export async function cliLogin(argv: string[]): Promise<number> {
-  const parsed = parseLoginArgs(argv)
-  const rl = readline.createInterface({
-    input: process.stdin,
-    output: process.stdout,
-  })
-  const service = new LineProtocolService()
-  // A Node EventEmitter with zero 'error' listeners turns any emit('error')
-  // into an uncaught exception that kills this process (see pwless-login-flow.ts,
-  // auth-session-service.ts). This listener must exist for the lifetime of the
-  // service so a login/session error surfaces as a log line, not a crash — the
-  // real failure still reaches this function through the normal throw/rejection path.
-  service.on('error', (error: any) =>
-    console.error(`[Yomi] service error: ${error?.message ?? String(error)}`),
-  )
-  try {
-    // QR path: no phone/region needed — scan, approve, done. The session
-    // registers as ANDROIDSECONDARY, which keeps the official desktop app
-    // signed in (#6), and the QR flow itself is the one still working after
-    // the passwordless prompt delivery change (#8).
-    if (parsed.qr) {
-      console.log(
-        '[Yomi] Starting QR login. Scan the code with the LINE app on your phone, then approve the new device.',
-      )
-      const result = await new Promise<PwlessLoginResult>((resolve, reject) => {
-        service.on('qrCreated', async (url: string) => {
-          // Compact QR: the content is the BARE callback URL — the
-          // `?secret=` E2EE-keychain param (44 chars) is dropped so the QR
-          // version drops and the rendered block fits a normal terminal
-          // viewport. EC level L + no margin minimizes the module count.
-          // Rendered as plain half-blocks (no ANSI colors) — 21x39 for this
-          // payload, half the size of the full-URL version. The full URL
-          // (with the secret) prints below for copy-to-phone.
-          const QR = (await import('qrcode')).default
-          // The FULL URL (with the ?secret= E2EE param) is REQUIRED: without
-          // it the LINE app treats the QR as an add-friend code, not a
-          // device-login code (live-verified). EC level L minimizes the
-          // version: 170 bytes fits version 8 at EC-L (49 modules) vs
-          // version 9 at EC-M (53) — two fewer module rows rendered.
-          const qr = QR.create(url, { errorCorrectionLevel: 'L' })
-          const size = qr.modules.size
-          const dark = (r: number, c: number): boolean =>
-            r < 0 || c < 0 || r >= size || c >= size
-              ? false
-              : typeof (qr.modules as any).get === 'function'
-                ? (qr.modules as any).get(r, c)
-                : (qr.modules as any).data[r * size + c] !== 0
-          const Q = 2
-          const lines: string[] = []
-          for (let y = -Q; y < size + Q; y += 2) {
-            let line = ''
-            for (let x = -Q; x < size + Q; x += 1) {
-              const up = dark(y, x)
-              const dn = dark(y + 1, x)
-              line += up && dn ? '█' : up ? '▀' : dn ? '▄' : ' '
-            }
-            lines.push(line.replace(/\s+$/, ''))
-          }
-          console.log(lines.join('\n'))
-          console.log(`[Yomi] QR URL: ${url}`)
-        })
-        service.on('pinCreated', (pin: string) => {
-          console.log(`[Yomi] PIN: ${pin}`)
-          console.log(
-            '[Yomi] Enter this PIN in the LINE app on your primary phone, then approve the new device.',
-          )
-        })
-        service.startQrLogin().then(
-          () => {
-            const profile = service.profile ?? null
-            resolve({
-              mid: profile?.mid ?? null,
-              displayName: profile?.displayName ?? null,
-            })
-          },
-          (error: any) => reject(error),
-        )
-      })
-      console.log(
-        `[Yomi] Login successful. mid=${result.mid ?? 'unknown'} displayName=${result.displayName ?? 'unknown'}`,
-      )
-      return 0
-    }
+/** Ask for any missing half of the cell address. */
+async function askCell(
+  rl: readline.Interface,
+  identity?: LoginIdentity,
+  method?: LoginMethod,
+): Promise<{ identity: LoginIdentity; method: LoginMethod }> {
+  let id = identity
+  let m = method
+  if (id && !['primary', 'secondary'].includes(id)) {
+    throw new Error(`unknown identity "${id}" — primary | secondary`)
+  }
+  if (m && !['phone', 'email', 'qr'].includes(m)) {
+    throw new Error(`unknown method "${m}" — phone | email | qr`)
+  }
+  if (!id) {
+    const answer = await promptFor(rl, 'Identity (primary/secondary)')
+    id = answer as LoginIdentity
+  }
+  if (!m) {
+    const answer = await promptFor(rl, 'Method (phone/email/qr)')
+    m = answer as LoginMethod
+  }
+  if (!['primary', 'secondary'].includes(id!)) {
+    throw new Error(`unknown identity "${id}" — primary | secondary`)
+  }
+  if (!['phone', 'email', 'qr'].includes(m!)) {
+    throw new Error(`unknown method "${m}" — phone | email | qr`)
+  }
+  return { identity: id!, method: m! }
+}
 
-    if (parsed.email !== undefined) {
-      console.log(
-        '[Yomi] Starting email login. A PIN will be shown here — enter it on your phone when LINE asks for the verification code.',
-      )
-      const email = parsed.email || (await promptFor(rl, 'LINE email'))
-      const password = await promptSecret(rl, 'LINE password')
-      const result = await new Promise<PwlessLoginResult>((resolve, reject) => {
-        service.on('pinCreated', (pin: string) => {
-          console.log(`[Yomi] PIN: ${pin}`)
-          console.log(
-            '[Yomi] Enter this PIN in the LINE app on your primary phone.',
-          )
-        })
-        service.startEmailLogin(email, password).then(
-          () => {
-            const profile = service.profile ?? null
-            resolve({
-              mid: profile?.mid ?? null,
-              displayName: profile?.displayName ?? null,
-            })
-          },
-          (error: any) => reject(error),
-        )
-      })
-      console.log(
-        `[Yomi] Login successful. mid=${result.mid ?? 'unknown'} displayName=${result.displayName ?? 'unknown'}`,
-      )
-      return 0
-    }
+/** Run one matrix cell to completion; returns the profile identity. */
+async function runCell(
+  rl: readline.Interface,
+  service: LineProtocolService,
+  identity: LoginIdentity,
+  method: LoginMethod,
+): Promise<PwlessLoginResult> {
+  assertCellSupported(identity, method)
+  const cell = cellStatus(identity, method)
+  if (cell) {
+    console.log(`[Yomi] Cell ${identity} x ${method}: ${cell.status} — ${cell.note}`)
+  }
 
+  if (method === 'phone') {
     const phone =
-      parsed.phone ||
       (await service.credentialStore?.get?.('line_phone')) ||
       (await promptFor(rl, 'LINE phone number (E.164, e.g. +8869XXXXXXXX)'))
     const region =
-      parsed.region ||
       (await service.credentialStore?.get?.('line_region')) ||
       (await promptFor(rl, 'Region code (e.g. TW, JP, TH, ID, US)'))
-    if (!phone || !region) {
-      console.error('[Yomi] phone and region are required.')
-      return 1
-    }
-
-    console.log(
-      '[Yomi] Starting passwordless login. Enter the PIN on your primary phone within ' +
-        "about 3 minutes of it appearing — that is LINE's own deadline; this CLI itself will keep " +
-        'waiting well beyond that.',
-    )
-
-    const result = await runPwlessLogin(service, phone, region, {
+    return runPwlessLogin(service, phone, region, {
       onPin: (pin) => {
         console.log(`[Yomi] PIN: ${pin}`)
         console.log(
           '[Yomi] Enter this PIN in the LINE app on your primary phone, then approve the new device.',
         )
       },
-      onWaitingBiometric: () => {
-        console.log(
-          '[Yomi] Waiting for you to approve the new device on your phone...',
-        )
-      },
     })
+  }
 
+  if (method === 'email') {
+    const email = await promptFor(rl, 'LINE email')
+    const password = await promptSecret(rl, 'LINE password')
+    const result = await new Promise<PwlessLoginResult>((resolve, reject) => {
+      service.on('pinCreated', (pin: string) => {
+        console.log(`[Yomi] PIN: ${pin}`)
+        console.log(
+          '[Yomi] Enter this PIN in the LINE app on your primary phone.',
+        )
+      })
+      service
+        .startEmailLogin(identity, email, password)
+        .then(
+          () => {
+            const profile = service.profile ?? null
+            resolve({
+              mid: profile?.mid ?? null,
+              displayName: profile?.displayName ?? null,
+            })
+          },
+          (error: any) => reject(error),
+        )
+    })
+    return result
+  }
+
+  // qr
+  const result = await new Promise<PwlessLoginResult>((resolve, reject) => {
+    service.on('qrCreated', async (url: string) => {
+      const QR = (await import('qrcode')).default
+      const qr = QR.create(url, { errorCorrectionLevel: 'L' })
+      const size = qr.modules.size
+      const dark = (r: number, c: number): boolean =>
+        r < 0 || c < 0 || r >= size || c >= size
+          ? false
+          : typeof (qr.modules as any).get === 'function'
+            ? (qr.modules as any).get(r, c)
+            : (qr.modules as any).data[r * size + c] !== 0
+      const lines: string[] = []
+      for (let y = 0; y < size; y += 2) {
+        let line = ''
+        for (let x = 0; x < size; x += 1) {
+          const up = dark(y, x)
+          const dn = dark(y + 1, x)
+          line += up && dn ? '█' : up ? '▀' : dn ? '▄' : ' '
+        }
+        lines.push(line.replace(/\s+$/, ''))
+      }
+      console.log(lines.join('\n'))
+      console.log(`[Yomi] QR URL: ${url}`)
+    })
+    service.on('pinCreated', (pin: string) => {
+      console.log(`[Yomi] PIN: ${pin}`)
+      console.log(
+        '[Yomi] Enter this PIN in the LINE app on your primary phone, then approve the new device.',
+      )
+    })
+    service.startQrLogin(identity).then(
+      () => {
+        const profile = service.profile ?? null
+        resolve({
+          mid: profile?.mid ?? null,
+          displayName: profile?.displayName ?? null,
+        })
+      },
+      (error: any) => reject(error),
+    )
+  })
+  return result
+}
+
+/**
+ * The matrix CLI: `yomi login [identity] [method]`, `yomi login` for the
+ * annotated matrix picker.
+ */
+export async function cliLogin(argv: string[]): Promise<number> {
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+  })
+  const service = new LineProtocolService()
+  // A Node EventEmitter with zero 'error' listeners turns any emit('error')
+  // into an uncaught exception that kills this process — this listener must
+  // exist for the service's lifetime (see pwless-login-flow.ts).
+  service.on('error', (error: any) =>
+    console.error(`[Yomi] service error: ${error?.message ?? String(error)}`),
+  )
+  try {
+    const { identity, method } = parseCellAddress(argv)
+    if (!identity || !method) {
+      console.log(renderMatrix())
+    }
+    const cell = await askCell(rl, identity, method)
+    const result = await runCell(rl, service, cell.identity, cell.method)
     console.log(
       `[Yomi] Login successful. mid=${result.mid ?? 'unknown'} displayName=${result.displayName ?? 'unknown'}`,
     )

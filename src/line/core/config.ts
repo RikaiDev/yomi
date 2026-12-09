@@ -88,17 +88,3 @@ export const LINE_APP_CONFIG = {
  * and the identity travels with the persisted session so every restore
  * presents the type the token was issued to.
  */
-export function buildQrIdentity() {
-  // Device-type differential: the ForSecure final token exchange has never
-  // completed for an ANDROIDSECONDARY-registered QR session (server error 4
-  // on every full human approval, across four runs), while this desktop
-  // identity's QR login is the shape previously verified end to end. The
-  // server may gate secondary-device token grants differently, so the
-  // desktop identity is the control against the SAME flow code — a device
-  // type change is the single variable.
-  return {
-    clientType: 'DESKTOPMAC',
-    lineApp: LINE_APP_CONFIG.lineApp,
-    userAgent: LINE_APP_CONFIG.userAgent,
-  }
-}

@@ -9,11 +9,12 @@ import { initE2EE } from './e2ee-bootstrap.js'
  * (LineClient construction, credential persistence, E2EE bootstrap, profile
  * validation), different front steps — a QR code instead of phone+PIN.
  *
- * The session registers as ANDROIDSECONDARY (see buildQrIdentity) — a slot
- * that does not collide with the official desktop app (issue #6) — and the
- * identity is persisted with the session so every restore re-presents it.
+ * The cell's identity decides the presented device type (see
+ * ../identity.ts) and is persisted with the session so every restore
+ * re-presents it.
  *
  * @param service - The LINE protocol service instance
+ * @param identity - The matrix cell's identity ('primary' | 'secondary')
  * @param loggingInState - State to set during login
  * @param connectedState - State to set on successful login
  * @param errorState - State to set on login failure
@@ -21,6 +22,7 @@ import { initE2EE } from './e2ee-bootstrap.js'
  */
 export async function performQrLogin(
   service,
+  identity: 'primary' | 'secondary',
   loggingInState,
   connectedState,
   errorState,
@@ -40,6 +42,7 @@ export async function performQrLogin(
 
   service.qrLogin = new LineQrLogin({
     ...service.config,
+    identity,
     startupFlowLogger: service.startupFlowLogger,
     logger: service.logger,
   })

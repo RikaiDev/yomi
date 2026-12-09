@@ -26,6 +26,8 @@ import nacl from 'tweetnacl'
 import { sendRequest } from '../../client/transport.js'
 import { LINE_APP_CONFIG } from '../../core/config.js'
 import { computeSharedSecret } from '../../core/e2ee/crypto/crypto-primitives.js'
+import { identityFor } from '../identity.js'
+import type { LoginIdentity } from '../identity.js'
 import { parseBinaryReply } from './steps.js'
 import {
   aesEcbEncrypt,
@@ -46,50 +48,32 @@ const DEFAULT_CONFIG = {
   emailHost: 'legy.line-apps.com',
 }
 
-/**
- * Secondary identity for email logins: registers the session as
- * ANDROIDSECONDARY so it does NOT collide with the official desktop app —
- * the dual-login requirement (issue #6). The auth plane differs per device
- * type: secondary goes to /api/v4p/rs speaking the compact protocol, the
- * desktop identity to /api/v3p/rs speaking TBinary (see steps.ts).
- */
-const SECONDARY_IDENTITY = {
-  clientType: 'ANDROIDSECONDARY',
-  lineApp: 'ANDROIDSECONDARY\t26.6.2\tAndroid OS\t16',
-  userAgent: 'Line/26.6.2',
-}
-
 /** How long /LF1 may be retried while the human enters the PIN. */
 const KEYCHAIN_WAIT_ATTEMPTS = 15
 const KEYCHAIN_WAIT_INTERVAL_MS = 10_000
 
 /**
- * Handles the LINE email+password login flow.
+ * Handles the LINE email+password login flow for one matrix cell
+ * (identity x 'email').
  * Emits events: pinCreated, loginComplete, error
  */
 export class LineEmailLogin extends EventEmitter {
   public config: any
   public seq: number
+  public identity: LoginIdentity
   public clientType: string
   public lineApp: string
   public userAgent: string
 
-  constructor(config = {}) {
+  constructor(config: { identity: LoginIdentity } & Record<string, any>) {
     super()
     this.config = { ...DEFAULT_CONFIG, ...config }
     this.seq = 1
-    // ANDROIDSECONDARY by default: dual login (issue #6). DESKTOPMAC is the
-    // verified fallback when a secondary slot is not wanted.
-    const secondary = this.config.clientType !== 'DESKTOPMAC'
-    this.clientType = secondary
-      ? SECONDARY_IDENTITY.clientType
-      : 'DESKTOPMAC'
-    this.lineApp = secondary
-      ? SECONDARY_IDENTITY.lineApp
-      : this.config.lineApp
-    this.userAgent = secondary
-      ? SECONDARY_IDENTITY.userAgent
-      : this.config.userAgent
+    this.identity = config.identity
+    const details = identityFor(config.identity)
+    this.clientType = details.clientType
+    this.lineApp = details.lineApp
+    this.userAgent = details.userAgent
   }
 
   /**
@@ -231,7 +215,7 @@ export class LineEmailLogin extends EventEmitter {
 
     const first = await loginV2Email(ctx, {
       loginType: 2,
-      clientType: this.clientType,
+      identity: this.identity,
       keynm: rsa.keynm,
       credentials,
       deviceName: this.clientType,
@@ -258,7 +242,7 @@ export class LineEmailLogin extends EventEmitter {
       // credentials/e2eeData fails V3 token issuance (error 20).
       tokenSource = await loginV2Email(ctx, {
         loginType: 1,
-        clientType: this.clientType,
+        identity: this.identity,
         deviceName: this.clientType,
         verifier: e2eeLogin,
       })
@@ -290,7 +274,7 @@ export class LineEmailLogin extends EventEmitter {
 
     const first = await loginV2Email(ctx, {
       loginType: 2,
-      clientType: this.clientType,
+      identity: this.identity,
       keynm: rsa.keynm,
       credentials,
       deviceName: this.clientType,
@@ -314,7 +298,7 @@ export class LineEmailLogin extends EventEmitter {
       // loginZ's second call re-sends the full credential set (CHRLINE).
       const second = await loginV2Email(ctx, {
         loginType: 1,
-        clientType: this.clientType,
+        identity: this.identity,
         keynm: rsa.keynm,
         credentials,
         deviceName: this.clientType,
@@ -374,7 +358,7 @@ export class LineEmailLogin extends EventEmitter {
       .update('Key')
       .digest()
     const deviceSecret = aesEcbEncrypt(deviceAesKey, xored)
-    return confirmE2eeLogin(ctx, verifier, deviceSecret, this.clientType)
+    return confirmE2eeLogin(ctx, verifier, deviceSecret, this.identity)
   }
 
   /** Shape a login result for initializeFromLogin + initE2EE. */
@@ -389,7 +373,9 @@ export class LineEmailLogin extends EventEmitter {
       authToken: tokenSource.authToken ?? tokenInfo[1],
       refreshToken: tokenInfo[2] ?? null,
       certificate: tokenSource.certificate ?? null,
-      mid: null,
+      // Field 10 of the loginV2 reply — initializeFromLogin's persistence
+      // validation requires it.
+      mid: tokenSource.mid ?? null,
       tokenIssueTimeEpochSec: Number(tokenInfo[3]) || null,
       durationUntilRefreshInSec: Number(tokenInfo[6]) || null,
       clientType: this.clientType,

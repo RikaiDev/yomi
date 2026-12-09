@@ -201,6 +201,8 @@ export interface PendingQrLogin {
   promise: Promise<any>
   /** The QR URL once the server has issued it; null while still waiting. */
   qrUrl: string | null
+  /** The PIN once the cell's flow issues one; relayed to the agent. */
+  pin?: string
   /** Resolves the instant `qrUrl` is set. */
   qrReady: Promise<void>
   startedAt: number
@@ -239,6 +241,7 @@ export const QR_LIVE_WINDOW_MS = 6 * 60 * 1000
  */
 export function startPendingQrLogin(
   service: LineProtocolService,
+  identity: 'primary' | 'secondary',
 ): PendingQrLogin {
   let resolveQrReady: () => void = () => {}
   const qrReady = new Promise<void>((resolve) => {
@@ -256,9 +259,16 @@ export function startPendingQrLogin(
     resolveQrReady()
   }
   service.once('qrCreated', onQrCreated)
+  // The PIN (when this cell's flow issues one) is relayed to the agent —
+  // the phone is the input device, the chat is the display.
+  const onQrPin = (pin: string) => {
+    if (pendingQrLogin) pendingQrLogin.pin = pin
+  }
+  service.on('pinCreated', onQrPin)
 
-  const promise = service.startQrLogin().finally(() => {
+  const promise = service.startQrLogin(identity).finally(() => {
     service.off('qrCreated', onQrCreated)
+    service.off('pinCreated', onQrPin)
   })
   // An abandoned login — one nobody ever finishes — must never surface as an
   // unhandled rejection; the real failure still reaches whoever awaits it.
@@ -318,6 +328,98 @@ export async function waitForQr(
  */
 export async function finishPendingQrLogin(
   pending: PendingQrLogin,
+): Promise<PwlessLoginResult> {
+  return pending.finish()
+}
+
+
+/** How long a live pending email login stays reusable. */
+export const EMAIL_LIVE_WINDOW_MS = 10 * 60 * 1000
+
+export interface PendingEmailLogin {
+  promise: Promise<any>
+  pin: string | null
+  pinReady: Promise<void>
+  startedAt: number
+  finish(): Promise<PwlessLoginResult>
+}
+
+let pendingEmailLogin: PendingEmailLogin | null = null
+
+/** @returns The in-flight email login, or null when none is pending. */
+export function getPendingEmailLogin(): PendingEmailLogin | null {
+  return pendingEmailLogin
+}
+
+export function getLivePendingEmailLogin(now: number): PendingEmailLogin | null {
+  if (!pendingEmailLogin) return null
+  return now - pendingEmailLogin.startedAt < EMAIL_LIVE_WINDOW_MS
+    ? pendingEmailLogin
+    : null
+}
+
+/**
+ * Start the email login for one matrix cell in the background and register
+ * it as the one in-flight pending email login. The PIN the cell's flow
+ * issues is captured the moment it is emitted — the agent relays it.
+ */
+export function startPendingEmailLogin(
+  service: LineProtocolService,
+  identity: 'primary' | 'secondary',
+  email: string,
+  password: string,
+): PendingEmailLogin {
+  let resolvePinReady: () => void = () => {}
+  const pinReady = new Promise<void>((resolve) => {
+    resolvePinReady = resolve
+  })
+
+  const pending: Partial<PendingEmailLogin> = {
+    pin: null,
+    startedAt: Date.now(),
+    pinReady,
+  }
+
+  const onPin = (pin: string) => {
+    if (pendingEmailLogin) pendingEmailLogin.pin = pin
+    resolvePinReady()
+  }
+
+  const promise = service
+    .startEmailLogin(identity, email, password)
+    .finally(() => {})
+  promise.catch(() => {})
+  service.on('pinCreated', onPin)
+
+  pendingEmailLogin = {
+    promise,
+    pin: null,
+    pinReady,
+    startedAt: pending.startedAt!,
+    async finish() {
+      try {
+        await promise
+        const profile = service.profile
+        log.info('login.complete', {
+          method: 'email',
+          mid: profile?.mid ?? null,
+        })
+        return {
+          mid: profile?.mid ?? null,
+          displayName: profile?.displayName ?? null,
+        }
+      } finally {
+        service.off('pinCreated', onPin)
+        pendingEmailLogin = null
+      }
+    },
+  }
+  return pendingEmailLogin
+}
+
+/** Await the in-flight email login to completion and clear it either way. */
+export async function finishPendingEmailLogin(
+  pending: PendingEmailLogin,
 ): Promise<PwlessLoginResult> {
   return pending.finish()
 }

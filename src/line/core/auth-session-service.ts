@@ -53,9 +53,10 @@ export function createAuthSessionService(
      *
      * @returns Promise resolving to the login result.
      */
-    async startQrLogin(): Promise<any> {
+    async startQrLogin(identity: 'primary' | 'secondary'): Promise<any> {
       return performQrLogin(
         service,
+        identity,
         states.LOGGING_IN,
         states.CONNECTED,
         states.ERROR,
@@ -72,9 +73,14 @@ export function createAuthSessionService(
      * @param password - LINE account password.
      * @returns Promise resolving to the login result.
      */
-    async startEmailLogin(email: string, password: string): Promise<any> {
+    async startEmailLogin(
+      identity: 'primary' | 'secondary',
+      email: string,
+      password: string,
+    ): Promise<any> {
       return performEmailLogin(
         service,
+        identity,
         email,
         password,
         states.LOGGING_IN,

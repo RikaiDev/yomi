@@ -17,7 +17,7 @@
  * passwordless endpoint is desktop-only, so a QR-registered session can
  * also occupy a non-desktop client slot that does not collide with the
  * official LINE desktop app (issue #6). The flow registers as
- * `ANDROIDSECONDARY` (see buildQrIdentity) — the proven working type —
+ * the cell's identity (see ../identity.ts) —
  * and the identity is persisted with the session so every restore
  * presents the type the token was issued to.
  *
@@ -35,7 +35,9 @@ import { copyFileSync, existsSync, writeFileSync } from 'node:fs'
 import nacl from 'tweetnacl'
 import { yomiDataPath } from '../../../util/data-dir.js'
 import { sendRequest } from '../../client/transport.js'
-import { buildQrIdentity, LINE_APP_CONFIG } from '../../core/config.js'
+import { LINE_APP_CONFIG } from '../../core/config.js'
+import { identityFor } from '../identity.js'
+import type { LoginIdentity } from '../identity.js'
 import {
   checkPinCodeVerifiedQr,
   checkQrCodeVerifiedQr,
@@ -89,11 +91,12 @@ export class LineQrLogin extends EventEmitter {
   public aborted: boolean
   public seq: number
   /** Secondary identity presented for the whole flow and persisted (issue #6). */
+  public identity: LoginIdentity
   public clientType: string
   public lineApp: string
   public userAgent: string
 
-  constructor(config = {}) {
+  constructor(config: { identity?: LoginIdentity } & Record<string, any> = {}) {
     super()
     // One trace file per login run: truncating here keeps each run's wire
     // record self-contained instead of accumulating across attempts.
@@ -108,13 +111,14 @@ export class LineQrLogin extends EventEmitter {
     this.publicKey = null
     this.aborted = false
     this.seq = 1
-    // QR-registered sessions use the secondary identity (issue #6): it does
-    // not collide with the official desktop app. The identity rides the
-    // transport headers for the whole flow and is persisted with the result.
-    const identity = buildQrIdentity()
-    this.lineApp = identity.lineApp
-    this.userAgent = identity.userAgent
-    this.clientType = identity.clientType
+    // The matrix cell's identity decides the presented device type; the
+    // details (headers, client type) come from the shared identity module.
+    const identity = this.config.identity ?? 'primary'
+    this.identity = identity
+    const details = identityFor(identity)
+    this.lineApp = details.lineApp
+    this.userAgent = details.userAgent
+    this.clientType = details.clientType
   }
 
   /** Abort the login process. */

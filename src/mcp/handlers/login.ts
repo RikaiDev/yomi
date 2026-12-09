@@ -34,6 +34,7 @@ import type {
 } from '@modelcontextprotocol/server'
 import QRCode from 'qrcode'
 import { runPwlessLogin } from '../../cli/login.js'
+import { assertCellSupported } from '../../line/auth/identity.js'
 import {
   LINE_PIN_CODE_LIFETIME_MS,
   PAAK_AUTH_CLIENT_CEILING_MS,
@@ -54,12 +55,15 @@ import {
   prerequisiteNotMetResult,
   readPreflightForm,
 } from './login-copy.js'
+import { handleLoginEmail } from './login-email.js'
 import { handleLoginMrtr } from './login-mrtr.js'
 import {
+  finishPendingEmailLogin,
   finishPendingLogin,
   finishPendingQrLogin,
   getLivePendingLogin,
   getLivePendingQrLogin,
+  getPendingEmailLogin,
   getPendingLogin,
   getPendingQrLogin,
   PIN_WAIT_TIMEOUT_MS,
@@ -381,9 +385,12 @@ async function handleLoginNoElicitation(
  * @param service - LineProtocolService (not yet authenticated).
  * @returns MCP tool result carrying the QR image and next step.
  */
-async function handleLoginQr(service: LineProtocolService) {
+async function handleLoginQr(
+  service: LineProtocolService,
+  identity: 'primary' | 'secondary',
+) {
   const live = getLivePendingQrLogin(Date.now())
-  const pending = live ?? startPendingQrLogin(service)
+  const pending = live ?? startPendingQrLogin(service, identity)
   const qrUrl = await waitForQr(pending, QR_WAIT_TIMEOUT_MS)
   if (!qrUrl) {
     return toolError(
@@ -418,7 +425,7 @@ async function handleLoginQr(service: LineProtocolService) {
 export async function handleLogin(
   server: Server,
   service: LineProtocolService,
-  args: { phone?: string; region?: string; qr?: boolean },
+  args: { identity?: string; method?: string },
   context: {
     era?: ProtocolEra
     capabilities?: ClientCapabilities
@@ -430,18 +437,49 @@ export async function handleLogin(
     capabilities = server.getClientCapabilities(),
     inputResponses,
   } = context
-  // QR mode first — it needs no elicitation, no phone/region, and no PIN in
-  // the chat: the QR reaches the client UI as an IMAGE content block and the
-  // human scans it with their phone. Works identically on every era/client.
-  if (args.qr) {
-    return handleLoginQr(service)
+  // The matrix cell address is required — no hidden defaults. The cell's
+  // live status is validated before anything opens a session.
+  const identity = args.identity === 'secondary' ? 'secondary' : args.identity === 'primary' ? 'primary' : undefined
+  const method = args.method as 'phone' | 'email' | 'qr' | undefined
+  if (!identity || !method || !['phone', 'email', 'qr'].includes(method)) {
+    return toolError(
+      'login needs both `identity` (primary | secondary) and `method` (phone | email | qr) — the matrix cell is the address. Cell status: primary x email verified, secondary x email verified (dual login), primary x phone historical (PIN prompt undelivered, #8), secondary x phone unsupported (desktop-only endpoint), primary x qr historical, secondary x qr broken (server error 4).',
+    )
+  }
+  try {
+    assertCellSupported(identity, method)
+  } catch (error: any) {
+    return toolError(error?.message ?? String(error))
+  }
+
+  if (method === 'email') {
+    // Credentials arrive through the client-rendered form (elicitation) —
+    // never tool arguments, so the password stays out of the transcript.
+    if (era === 'legacy') {
+      return toolError(
+        'Email login needs an MCP 2026-07-28 client (form elicitation). On this client, use the CLI cell command instead: `yomi login ' +
+          identity +
+          ' email`.',
+      )
+    }
+    return handleLoginEmail(service, identity, inputResponses)
+  }
+
+  if (method === 'qr') {
+    return handleLoginQr(service, identity)
+  }
+
+  // phone — the secpwless endpoint is desktop-only: the identity is locked.
+  const phoneArgs = {
+    phone: undefined as string | undefined,
+    region: undefined as string | undefined,
   }
   if (supportsFormElicitation(capabilities)) {
     return era === 'legacy'
-      ? handleLoginElicitation(server, service, args)
-      : handleLoginMrtr(service, args, inputResponses)
+      ? handleLoginElicitation(server, service, phoneArgs)
+      : handleLoginMrtr(service, phoneArgs, inputResponses)
   }
-  return handleLoginNoElicitation(service, args, supportsMcpApps(capabilities))
+  return handleLoginNoElicitation(service, phoneArgs, supportsMcpApps(capabilities))
 }
 
 /**
@@ -457,6 +495,22 @@ export async function handleLoginComplete() {
   // `login_complete` are the pair for the QR flow.
   const pendingQr = getPendingQrLogin()
   if (pendingQr) {
+    // Relay the PIN the moment the cell's flow issues one — the human acts
+    // on the phone while this tool call would otherwise block.
+    if (pendingQr.pin) {
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: jsonText({
+              awaiting: 'pin',
+              pin: pendingQr.pin,
+              note: 'Enter this PIN in the LINE app on the primary phone, then approve the new device — call login_complete again afterwards.',
+            }),
+          },
+        ],
+      }
+    }
     try {
       const { mid, displayName } = await finishPendingQrLogin(pendingQr)
       return {
@@ -464,6 +518,36 @@ export async function handleLoginComplete() {
           {
             type: 'text' as const,
             text: jsonText({ loggedIn: true, method: 'qr', mid, displayName }),
+          },
+        ],
+      }
+    } catch (error: any) {
+      return toolError(error?.message ?? String(error))
+    }
+  }
+  const pendingEmail = getPendingEmailLogin()
+  if (pendingEmail) {
+    if (pendingEmail.pin) {
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: jsonText({
+              awaiting: 'pin',
+              pin: pendingEmail.pin,
+              note: 'Enter this PIN in the LINE app on the primary phone — call login_complete again afterwards.',
+            }),
+          },
+        ],
+      }
+    }
+    try {
+      const { mid, displayName } = await finishPendingEmailLogin(pendingEmail)
+      return {
+        content: [
+          {
+            type: 'text' as const,
+            text: jsonText({ loggedIn: true, method: 'email', mid, displayName }),
           },
         ],
       }

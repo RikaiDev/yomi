@@ -22,22 +22,14 @@ import { Buffer } from 'node:buffer'
 import crypto from 'node:crypto'
 import { encodeCallMessage } from '../../core/thrift/index.js'
 import type { ThriftFieldTuple } from '../../core/thrift/types.js'
+import {
+  authPathFor,
+  identityFor,
+  usesCompactAuth,
+} from '../identity.js'
+import type { LoginIdentity } from '../identity.js'
 
-/**
- * Auth-plane routing per device type (reference: registrationAuthEndpoint):
- * the secondary identity speaks the COMPACT protocol on /api/v4p/rs, the
- * desktop identity TBinary on /api/v3p/rs. getRSAKeyInfo stays on the
- * binary TalkService path for every device type.
- */
-export function authPathFor(clientType: string): string {
-  return clientType === 'ANDROIDSECONDARY' ? '/api/v4p/rs' : '/api/v3p/rs'
-}
-
-export function usesCompactAuth(clientType: string): boolean {
-  return clientType === 'ANDROIDSECONDARY'
-}
-
-/** getRSAKeyInfo path (binary protocol, device-independent). */
+/** getRSAKeyInfo path (binary protocol, identity-independent). */
 export const RSA_KEY_INFO_PATH = '/api/v3/TalkService.do'
 
 /** Step-level reply dump: timestamped, one line per protocol call. */
@@ -378,6 +370,8 @@ export interface LoginResultParsed {
   certificate: string | null
   verifier: string | null
   pinCode: string | null
+  /** Field 10 — the account mid (initializeFromLogin requires it). */
+  mid: string | null
   tokenInfo: Record<number | string, any> | null
 }
 
@@ -389,7 +383,7 @@ export async function loginV2Email(
   ctx: any,
   args: {
     loginType: number
-    clientType: string
+    identity: LoginIdentity
     keynm?: string
     credentials?: string
     deviceName: string
@@ -404,6 +398,7 @@ export async function loginV2Email(
     i32Field(1, args.loginType),
     i32Field(2, 1),
   ]
+  const deviceName = args.deviceName ?? identityFor(args.identity).clientType
   // Absent fields are OMITTED, never written empty: CHRLINE (the working
   // reference) skips None params, and its second loginV2 sends ONLY
   // deviceName + verifier — re-sending credentials/e2eeData with a verifier
@@ -413,20 +408,20 @@ export async function loginV2Email(
   inner.push(
     boolField(5, false),
     stringField(6, ''),
-    stringField(7, args.deviceName),
+    stringField(7, deviceName),
   )
   if (args.cert) inner.push(stringField(8, args.cert))
   if (args.verifier) inner.push(stringField(9, args.verifier))
   if (args.e2eeData) inner.push(stringField(10, args.e2eeData))
   inner.push(i32Field(11, 1), stringField(12, 'System Product Name'))
   const methodName = args.methodName ?? 'loginV2'
-  const compact = usesCompactAuth(args.clientType)
+  const compact = usesCompactAuth(args.identity)
   const data = compact
     ? encodeCallMessage(methodName, ctx.seq++, [structField(2, inner)])
     : encodeCallBinary(methodName, ctx.seq++, [structField(2, inner)])
   const result = compact
-    ? await ctx.sendCompact(data, authPathFor(args.clientType))
-    : await ctx.sendBinary(data, authPathFor(args.clientType))
+    ? await ctx.sendCompact(data, authPathFor(args.identity))
+    : await ctx.sendBinary(data, authPathFor(args.identity))
   dbg(methodName, result, (result as any).statusCode)
   const err = replyError(result)
   if (err) throw new Error(`loginV2 failed: [${err.code}] ${err.message}`)
@@ -436,6 +431,7 @@ export async function loginV2Email(
     certificate: readField(result, 2) ?? null,
     verifier: readField(result, 3) ?? null,
     pinCode: readField(result, 4) ?? null,
+    mid: readField(result, 10) ?? null,
     tokenInfo,
   }
 }
@@ -473,16 +469,16 @@ export async function confirmE2eeLogin(
   ctx: any,
   verifier: string,
   deviceSecret: Buffer,
-  clientType: string,
+  identity: LoginIdentity,
 ): Promise<string> {
-  const compact = usesCompactAuth(clientType)
+  const compact = usesCompactAuth(identity)
   const fields = [stringField(1, verifier), stringField(2, deviceSecret)]
   const data = compact
     ? encodeCallMessage('confirmE2EELogin', ctx.seq++, fields)
     : encodeCallBinary('confirmE2EELogin', ctx.seq++, fields)
   const result = compact
-    ? await ctx.sendCompact(data, authPathFor(clientType))
-    : await ctx.sendBinary(data, authPathFor(clientType))
+    ? await ctx.sendCompact(data, authPathFor(identity))
+    : await ctx.sendBinary(data, authPathFor(identity))
   dbg('confirmE2EELogin', result, (result as any).statusCode)
   const err = replyError(result)
   if (err) {

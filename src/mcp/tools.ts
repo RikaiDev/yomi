@@ -11,30 +11,27 @@
  * the fixed per-request token cost every connected client pays.
  */
 import type { Tool } from '@modelcontextprotocol/server'
-import { PRIMARY_DEVICE_SETTING_PATH } from './handlers/login-copy.js'
 
 export const TOOLS: Tool[] = [
   {
-    description: `Log in to LINE via the passwordless secondary-device flow. Requires ${PRIMARY_DEVICE_SETTING_PATH} enabled on the primary phone — with it off LINE never prompts that phone and NO login can succeed, so raise this with the human up front rather than after a failure. On MCP clients with form elicitation, this call first confirms that setting, then prompts for phone/region and PIN and completes login by itself; if the human says the setting is off, it returns the enabling steps without starting a login (relay them verbatim, then call \`login\` again). On clients without it (e.g. Claude Desktop), phone/region come from the arguments or a persisted login, and this returns as soon as LINE issues the PIN (or reports none needed) — then call login_complete IMMEDIATELY (do not wait for the human). LINE gives ~3 minutes from PIN display to confirm on the phone; login_complete blocks past that, so calling it late only wastes that window.`,
+    description: `Log in to LINE by picking a matrix cell: identity (primary | secondary) x method (phone | email | qr). Cell status: primary x email = verified; secondary x email = verified (dual login — the official desktop app stays signed in); primary x phone = historical (the PIN prompt stopped being delivered, #8); secondary x phone = unsupported (desktop-only endpoint); primary x qr = historical; secondary x qr = broken (server error 4). Email asks for the account credentials through a form (never tool arguments) and relays the PIN; qr returns a QR image to scan; login_complete relays the PIN and completes the login. Both arguments are required.`,
     inputSchema: {
       type: 'object' as const,
       properties: {
-        phone: {
+        identity: {
           type: 'string',
+          enum: ['primary', 'secondary'],
           description:
-            'Phone number in E.164 form, e.g. +8869XXXXXXXX. Omit to be prompted (elicitation) or to reuse a persisted number.',
+            'The device slot to register: primary = DESKTOPMAC (collides with the official desktop app), secondary = ANDROIDSECONDARY (coexists with it).',
         },
-        region: {
+        method: {
           type: 'string',
+          enum: ['phone', 'email', 'qr'],
           description:
-            'Region code, e.g. TW, JP, TH, ID, US. Omit to be prompted (elicitation) or to reuse a persisted region.',
+            'How to authenticate: phone = number + region + PIN (primary only), email = account email + password + PIN, qr = scan a QR image. Email and qr do not need the primary-device secondary-login setting that phone depends on.',
         },
       },
-      qr: {
-        type: 'boolean' as const,
-        description:
-          'Log in via QR code instead of the passwordless flow: returns a QR image to scan with the LINE app on the phone (no phone number or region needed). The registered session uses a non-desktop client type, so it coexists with the official LINE desktop app. Preferred when the passwordless PIN prompt never reaches the phone.',
-      },
+      required: ['identity', 'method'],
     },
     name: 'login',
   },
@@ -46,6 +43,15 @@ export const TOOLS: Tool[] = [
       properties: {},
     },
     name: 'login_complete',
+  },
+  {
+    description:
+      'Log out from LINE: revokes the current session server-side and clears the stored credentials. Use when the user asks to sign out or before logging in as a different identity. Safe to call when already logged out.',
+    inputSchema: {
+      type: 'object' as const,
+      properties: {},
+    },
+    name: 'logout',
   },
   {
     description:

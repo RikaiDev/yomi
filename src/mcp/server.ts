@@ -61,6 +61,7 @@ import {
   handleListStickers,
   handleLogin,
   handleLoginComplete,
+  handleLogout,
   handleMarkRead,
   handlePreviewSticker,
   handleReactMessage,
@@ -223,6 +224,7 @@ export function createBuildServer(
       const noSessionExempt =
         name === 'login' ||
         name === 'login_complete' ||
+        name === 'logout' ||
         name === 'search_messages' ||
         name === 'exclude_chats' ||
         name === 'include_chats' ||
@@ -261,7 +263,7 @@ export function createBuildServer(
             return await handleLogin(
               server,
               service,
-              (args ?? {}) as { phone?: string; region?: string },
+              (args ?? {}) as { identity?: string; method?: string },
               {
                 era,
                 capabilities: clientCapabilitiesOf(server, ctx),
@@ -270,6 +272,8 @@ export function createBuildServer(
             )
           case 'login_complete':
             return await handleLoginComplete()
+          case 'logout':
+            return await handleLogout(service)
           case 'list_conversations':
             return await handleListConversations(
               service,

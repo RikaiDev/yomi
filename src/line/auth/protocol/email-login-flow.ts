@@ -10,6 +10,7 @@ import { initE2EE } from './e2ee-bootstrap.js'
  * phone (see ../email/index.ts for the protocol rationale).
  *
  * @param service - The LINE protocol service instance
+ * @param identity - The matrix cell's identity ('primary' | 'secondary')
  * @param email - LINE account email
  * @param password - LINE account password
  * @param loggingInState - State to set during login
@@ -19,6 +20,7 @@ import { initE2EE } from './e2ee-bootstrap.js'
  */
 export async function performEmailLogin(
   service,
+  identity: 'primary' | 'secondary',
   email,
   password,
   loggingInState,
@@ -29,7 +31,7 @@ export async function performEmailLogin(
   // stdout IS the JSON-RPC channel. Route through the service logger.
   const log = service.startupFlowLogger ?? service.logger
   service.setState(loggingInState)
-  service.emailLogin = new LineEmailLogin(service.config)
+  service.emailLogin = new LineEmailLogin({ ...service.config, identity })
 
   for (const evt of ['pinCreated', 'error']) {
     service.emailLogin.on(evt, (...args) => service.emit(evt, ...args))
