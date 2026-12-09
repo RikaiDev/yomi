@@ -137,6 +137,7 @@ function elicitPinAcknowledgement(
 async function handleLoginElicitation(
   server: Server,
   service: LineProtocolService,
+  identity: 'primary' | 'secondary',
   args: { phone?: string; region?: string },
 ) {
   const collected = await server.elicitInput(
@@ -173,7 +174,7 @@ async function handleLoginElicitation(
   }
 
   try {
-    const { mid, displayName } = await runPwlessLogin(service, phone, region, {
+    const { mid, displayName } = await runPwlessLogin(service, identity, phone, region, {
       onPin,
       onWaitingBiometric: onBiometric,
     })
@@ -228,6 +229,7 @@ async function handleLoginElicitation(
  */
 async function handleLoginNoElicitation(
   service: LineProtocolService,
+  identity: 'primary' | 'secondary',
   args: { phone?: string; region?: string },
   supportsUi: boolean,
 ) {
@@ -291,7 +293,7 @@ async function handleLoginNoElicitation(
   }
   // Reuse the in-flight login only when it matches this number; otherwise
   // start a fresh one.
-  const pending = active ?? startPendingLogin(service, phone, region)
+  const pending = active ?? startPendingLogin(service, identity, phone, region)
 
   const pin = await waitForPin(pending, PIN_WAIT_TIMEOUT_MS)
   if (!pin) {
@@ -476,10 +478,10 @@ export async function handleLogin(
   }
   if (supportsFormElicitation(capabilities)) {
     return era === 'legacy'
-      ? handleLoginElicitation(server, service, phoneArgs)
+      ? handleLoginElicitation(server, service, 'primary', phoneArgs)
       : handleLoginMrtr(service, phoneArgs, inputResponses)
   }
-  return handleLoginNoElicitation(service, phoneArgs, supportsMcpApps(capabilities))
+  return handleLoginNoElicitation(service, 'primary', phoneArgs, supportsMcpApps(capabilities))
 }
 
 /**

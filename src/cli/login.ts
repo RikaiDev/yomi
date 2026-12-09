@@ -46,6 +46,7 @@ export interface PwlessLoginHooks {
  */
 export async function runPwlessLogin(
   service: LineProtocolService,
+  identity: 'primary' | 'secondary',
   phone: string,
   region: string,
   hooks: PwlessLoginHooks,
@@ -54,7 +55,7 @@ export async function runPwlessLogin(
   service.on('pinCreated', hooks.onPin)
   service.on('waitingForBiometric', onBiometric)
   try {
-    await service.startPwlessLogin(phone, region)
+    await service.startPwlessLogin(identity, phone, region)
     const profile = service.profile ?? null
     await service.credentialStore?.set?.('line_phone', phone)
     await service.credentialStore?.set?.('line_region', region)
@@ -171,7 +172,7 @@ async function runCell(
     const region =
       (await service.credentialStore?.get?.('line_region')) ||
       (await promptFor(rl, 'Region code (e.g. TW, JP, TH, ID, US)'))
-    return runPwlessLogin(service, phone, region, {
+    return runPwlessLogin(service, identity, phone, region, {
       onPin: (pin) => {
         console.log(`[Yomi] PIN: ${pin}`)
         console.log(

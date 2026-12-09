@@ -6,6 +6,7 @@ import { initE2EE } from './e2ee-bootstrap.js'
  * Perform passwordless login and initialize the service client.
  *
  * @param service - The LINE protocol service instance
+ * @param identity - The matrix cell's identity ('primary' | 'secondary')
  * @param phone - E.164 phone number
  * @param region - Region code (TW, JP)
  * @param loggingInState - State to set during login
@@ -15,6 +16,7 @@ import { initE2EE } from './e2ee-bootstrap.js'
  */
 export async function performPwlessLogin(
   service,
+  identity: 'primary' | 'secondary',
   phone,
   region,
   loggingInState,
@@ -26,7 +28,7 @@ export async function performPwlessLogin(
   // server. Route through the service logger, which writes to stderr.
   const log = service.startupFlowLogger ?? service.logger
   service.setState(loggingInState)
-  service.pwlessLogin = new LinePwlessLogin(service.config)
+  service.pwlessLogin = new LinePwlessLogin({ ...service.config, identity })
 
   for (const evt of [
     'pinCreated',

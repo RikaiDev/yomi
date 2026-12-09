@@ -16,6 +16,7 @@ import { EventEmitter } from 'node:events'
 import nacl from 'tweetnacl'
 import { sendRequest } from '../../client/transport.js'
 import { LINE_APP_CONFIG } from '../../core/config.js'
+import { identityFor } from '../identity.js'
 import { extractE2EEInfo } from '../protocol/login-metadata.js'
 import {
   checkPaakAuthenticated,
@@ -88,10 +89,11 @@ export class LinePwlessLogin extends EventEmitter {
   public secretKey: Buffer | null
   public publicKey: Buffer | null
   public certificate: string | null
+  public identityDetails: ReturnType<typeof identityFor>
   public aborted: boolean
   public seq: number
 
-  constructor(config = {}) {
+  constructor(config: { identity?: 'primary' | 'secondary' } & Record<string, any> = {}) {
     super()
     this.config = { ...DEFAULT_CONFIG, ...config }
     this.sessionId = null
@@ -100,6 +102,7 @@ export class LinePwlessLogin extends EventEmitter {
     this.certificate = null
     this.aborted = false
     this.seq = 1
+    this.identityDetails = identityFor(this.config.identity ?? 'primary')
   }
 
   /**
@@ -181,14 +184,17 @@ export class LinePwlessLogin extends EventEmitter {
     // Step 8: Final login
     const loginResult = await loginV2(this as any, this.config.systemName)
 
+    // The matrix cell's identity decides the presented device type (see
+    // ../identity.ts); CHRLINE runs the same secpwless endpoint for
+    // secondary logins, so the endpoint is not desktop-only.
+    const identity = identityFor(this.config.identity ?? 'primary')
     const result = {
       ...loginResult,
       // The registered identity travels with the session (persisted at
-      // login, re-presented by every restore) — passwordless is desktop-only
-      // (issue #6), so this session is DESKTOPMAC by definition.
-      clientType: 'DESKTOPMAC',
-      lineApp: this.config.lineApp,
-      userAgent: this.config.userAgent,
+      // login, re-presented by every restore).
+      clientType: identity.clientType,
+      lineApp: identity.lineApp,
+      userAgent: identity.userAgent,
       secretKey: this.secretKey,
       publicKey: this.publicKey,
       e2eeKeyChain: e2eeKeyResult?.encryptedKeyChain ?? null,
@@ -212,7 +218,10 @@ export class LinePwlessLogin extends EventEmitter {
       this.config.host,
       this.config.pwlessPath,
       data,
-      {},
+      {
+        'X-Line-Application': this.identityDetails.lineApp,
+        'User-Agent': this.identityDetails.userAgent,
+      },
       30000,
       { logger: this.config?.startupFlowLogger || this.config?.logger },
     )
@@ -228,7 +237,12 @@ export class LinePwlessLogin extends EventEmitter {
       this.config.host,
       this.config.pwlessLongPollPath,
       data,
-      { 'X-Line-Access': this.sessionId, 'x-lst': '60000' },
+      {
+        'X-Line-Access': this.sessionId,
+        'x-lst': '60000',
+        'X-Line-Application': this.identityDetails.lineApp,
+        'User-Agent': this.identityDetails.userAgent,
+      },
       this.config.pollTimeout,
       { logger: this.config?.startupFlowLogger || this.config?.logger },
     )

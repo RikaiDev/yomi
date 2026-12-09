@@ -108,7 +108,7 @@ async function startRound(
         '(LINE gives the human about 3 minutes to act on it) before starting a login for another number.',
     )
   }
-  const pending = active ?? startPendingLogin(service, phone, region)
+  const pending = active ?? startPendingLogin(service, 'primary', phone, region)
 
   const pin = await waitForPin(pending, PIN_WAIT_TIMEOUT_MS)
   if (!pin && !pending.certSkippedPin) {

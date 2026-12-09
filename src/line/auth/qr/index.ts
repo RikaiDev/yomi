@@ -76,6 +76,12 @@ const QR_POLL_TIMEOUT_MS = 65_000
 
 const DEFAULT_CONFIG = {
   ...LINE_APP_CONFIG,
+  // The reference implementation runs the whole /acct plane (createSession,
+  // createQrCodeForSecure, the long-polls, and the final exchange) on the
+  // legy edge — every QR failure so far happened on ga2.line.naver.jp, and
+  // the email flow only started completing after the same switch. legy is
+  // untested for QR: this is the differential under test.
+  host: 'legy.line-apps.com',
   pollTimeout: QR_POLL_TIMEOUT_MS,
 }
 

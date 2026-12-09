@@ -59,8 +59,8 @@ export function usesCompactAuth(identity: LoginIdentity): boolean {
 export interface MatrixCell {
   identity: LoginIdentity
   method: LoginMethod
-  /** Live status: 'verified' | 'historical' | 'broken' | 'unsupported'. */
-  status: 'verified' | 'historical' | 'broken' | 'unsupported'
+  /** Live status: 'verified' | 'unverified' | 'historical' | 'broken'. */
+  status: 'verified' | 'unverified' | 'historical' | 'broken'
   /** The live evidence (or endpoint reason) behind the status. */
   note: string
 }
@@ -82,14 +82,14 @@ export const LOGIN_MATRIX: MatrixCell[] = [
   {
     identity: 'primary',
     method: 'qr',
-    status: 'historical',
-    note: 'verified by the operator historically; untested against current servers',
+    status: 'unverified',
+    note: 'never completed through this flow; untested on the legy edge',
   },
   {
     identity: 'secondary',
     method: 'phone',
-    status: 'unsupported',
-    note: 'the secpwless endpoint is desktop-only',
+    status: 'unverified',
+    note: 'CHRLINE runs the same secpwless endpoint for secondary logins; the identity headers are untested',
   },
   {
     identity: 'secondary',
@@ -101,13 +101,13 @@ export const LOGIN_MATRIX: MatrixCell[] = [
     identity: 'secondary',
     method: 'qr',
     status: 'broken',
-    note: 'the server rejects the final exchange with error 4 (4 live runs)',
+    note: 'never completed: the final exchange fails with error 4 (4 live runs, all on the ga2 edge); the legy edge is untested',
   },
 ]
 
 /**
- * Validate a matrix cell before running a flow — unsupported/broken cells
- * fail here with the reason, never deep inside a half-open session.
+ * Validate a matrix cell address. Every cell is runnable — the matrix has
+ * no 'unsupported' entry: a cell's status changes only through live runs.
  */
 export function assertCellSupported(
   identity: LoginIdentity,
@@ -118,11 +118,6 @@ export function assertCellSupported(
   )
   if (!cell) {
     throw new Error(`unknown login cell: ${identity} ${method}`)
-  }
-  if (cell.status === 'unsupported' || cell.status === 'broken') {
-    throw new Error(
-      `${identity} ${method} login is ${cell.status}: ${cell.note}`,
-    )
   }
 }
 

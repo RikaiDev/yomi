@@ -70,7 +70,11 @@ export class LineProtocolService extends EventEmitter {
   // server calls resumeSession/sendMessage/getRecentMessages/
   // getPreviousMessages/download* only; it never calls startPwlessLogin
   // (still present for compile completeness).
-  public startPwlessLogin!: (phone: string, region: string) => Promise<any>
+  public startPwlessLogin!: (
+    identity: 'primary' | 'secondary',
+    phone: string,
+    region: string,
+  ) => Promise<any>
   public startQrLogin!: (identity: 'primary' | 'secondary') => Promise<any>
   public startEmailLogin!: (
     identity: 'primary' | 'secondary',

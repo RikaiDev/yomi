@@ -32,9 +32,14 @@ export function createAuthSessionService(
      * @param region - Region code.
      * @returns Promise resolving to the login result.
      */
-    async startPwlessLogin(phone: string, region: string): Promise<any> {
+    async startPwlessLogin(
+      identity: 'primary' | 'secondary',
+      phone: string,
+      region: string,
+    ): Promise<any> {
       return performPwlessLogin(
         service,
+        identity,
         phone,
         region,
         states.LOGGING_IN,

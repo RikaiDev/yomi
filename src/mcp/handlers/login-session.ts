@@ -92,6 +92,7 @@ export function getLivePendingLogin(now: number): PendingLogin | null {
  */
 export function startPendingLogin(
   service: LineProtocolService,
+  identity: 'primary' | 'secondary',
   phone: string,
   region: string,
 ): PendingLogin {
@@ -127,7 +128,7 @@ export function startPendingLogin(
     }
   }
 
-  const promise = runPwlessLogin(service, phone, region, {
+  const promise = runPwlessLogin(service, 'primary', phone, region, {
     onPin,
     onWaitingBiometric: onBiometric,
   })
