@@ -3758,7 +3758,7 @@ dependencies = [
 
 [[package]]
 name = "yomi-desktop"
-version = "0.6.19"
+version = "0.7.19"
 dependencies = [
  "base64",
  "chrono",
