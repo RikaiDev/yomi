@@ -82,9 +82,21 @@ export function daemonInfoPath(): string {
  * one-shot HTTP endpoint, so protocol negotiation and server-initiated
  * requests stay in the process that owns the LINE service.
  *
- * @returns Absolute socket path in the Yomi data directory.
+ * @returns Absolute socket path in the Yomi data directory. On Windows a
+ * Unix domain socket is not a thing — node's `listen()` on a filesystem
+ * path fails with EACCES (observed live on the mcpb Windows runner) — so
+ * a named pipe is used instead.
  */
 export function daemonSocketPath(): string {
+  if (process.platform === 'win32') {
+    // Deterministic per data dir: hash the daemon.sock path so different
+    // data dirs (tests, parallel smokes) get different pipes.
+    const hash = createHash('sha256')
+      .update(yomiDataPath('daemon.sock'))
+      .digest('hex')
+      .slice(0, 16)
+    return `\\\\.\\pipe\\yomi-daemon-${hash}`
+  }
   return yomiDataPath('daemon.sock')
 }
 
