@@ -346,16 +346,30 @@ async function verifyDaemonAutoStart() {
       await new Promise((resolve) => setTimeout(resolve, 250))
     }
     if (!existsSync(daemonInfoPath)) {
-      // Surface the daemon child's own stderr tail — its failure reason is
-      // invisible otherwise (the child logs to <dataDir>/daemon.log).
-      const logPath = join(daemonDataDir, 'daemon.log')
-      let tail = '(no daemon.log)'
+      // The daemon child died before it could even log — re-run it in the
+      // FOREGROUND (not detached) to capture its actual crash output.
+      const { spawn } = await import('node:child_process')
+      let childOut = '(the foreground child produced no output)'
       try {
-        const lines = readFileSync(logPath, 'utf8').split('\n')
-        tail = lines.slice(-8).join('\n')
-      } catch {}
+        childOut = await new Promise((resolve) => {
+          const child = spawn(process.execPath, [entry, 'daemon', 'start', '--foreground'], {
+            env,
+            stdio: ['ignore', 'pipe', 'pipe'],
+          })
+          let out = ''
+          child.stdout.on('data', (c) => (out += c))
+          child.stderr.on('data', (c) => (out += c))
+          child.on('exit', (code) => resolve(`exit=${code}\n${out.slice(-1200)}`))
+          setTimeout(() => {
+            child.kill()
+            resolve(`timeout\n${out.slice(-1200)}`)
+          }, 8000)
+        })
+      } catch (error) {
+        childOut = `spawn failed: ${error.message}`
+      }
       throw new Error(
-        `the default CLI path did not auto-start a daemon\n--- daemon child stderr tail ---\n${tail}`,
+        `the default CLI path did not auto-start a daemon\n--- foreground daemon child ---\n${childOut}`,
       )
     }
     const daemon = JSON.parse(readFileSync(daemonInfoPath, 'utf8'))
