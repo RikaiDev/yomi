@@ -270,8 +270,21 @@ export class LineQrLogin extends EventEmitter {
       // e2eeInfo.serverPublicKey — the public key we put in the QR URL).
       secretKey: this.secretKey,
       publicKey: this.publicKey,
-      e2eeInfo: qrResult.e2eeInfo,
-      e2eeKeyChain: qrResult.e2eeInfo?.encryptedKeyChain ?? null,
+      // The keychain fields MUST be Buffers for initE2EE's ECDH — the
+      // base64 strings made tweetnacl reject the key length.
+      e2eeInfo: qrResult.e2eeInfo
+        ? {
+            ...qrResult.e2eeInfo,
+            encryptedKeyChain: Buffer.from(
+              qrResult.e2eeInfo.encryptedKeyChain,
+              'base64',
+            ),
+            serverPublicKey: Buffer.from(qrResult.e2eeInfo.publicKey, 'base64'),
+          }
+        : null,
+      e2eeKeyChain: qrResult.e2eeInfo
+        ? Buffer.from(qrResult.e2eeInfo.encryptedKeyChain, 'base64')
+        : null,
       nonce,
     }
 

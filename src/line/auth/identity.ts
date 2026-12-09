@@ -100,8 +100,8 @@ export const LOGIN_MATRIX: MatrixCell[] = [
   {
     identity: 'secondary',
     method: 'qr',
-    status: 'broken',
-    note: 'never completed: the final exchange fails with error 4 (4 live runs, all on the ga2 edge); the legy edge is untested',
+    status: 'verified',
+    note: 'verified live 2026-12-09 on the legy edge (the 4 error-4 failures were all on the ga2 edge)',
   },
 ]
 

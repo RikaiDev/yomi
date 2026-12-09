@@ -128,7 +128,10 @@ export async function createQrCodeForSecureQr(
   const fields: ThriftFieldTuple[] = [structField(1, [stringField(1, sqr)])]
   const data = encodeCallMessage('createQrCodeForSecure', ctx.seq++, fields)
   const result = await ctx.sendQr(data)
-  console.error('[QR-DEBUG] createQrCodeForSecure raw:', JSON.stringify(result))
+  console.error(
+    '[QR-DEBUG] createQrCodeForSecure raw:',
+    JSON.stringify(result, (_k, v) => (typeof v === 'bigint' ? String(v) : v)),
+  )
   const err = replyError(result)
   if (err) {
     throw new Error(
@@ -282,7 +285,10 @@ export async function qrCodeLoginV2ForSecureQr(
   ]
   const data = encodeCallMessage('qrCodeLoginV2ForSecure', ctx.seq++, fields)
   const result = await ctx.sendQr(data)
-  console.error('[QR-DEBUG] qrCodeLoginV2ForSecure raw:', JSON.stringify(result))
+  console.error(
+    '[QR-DEBUG] qrCodeLoginV2ForSecure raw:',
+    JSON.stringify(result, (_k, v) => (typeof v === 'bigint' ? String(v) : v)),
+  )
   const err = replyError(result)
   if (err) {
     // Error 100 = the QR code's own validity lapsed between issue and this
@@ -300,7 +306,9 @@ export async function qrCodeLoginV2ForSecureQr(
   }
   const metaData = readField(result, 6)
   let e2eeInfo: any = null
-  const rawE2eeInfo = metaData?.e2eeInfo ?? metaData?.E2EEInfo
+  // The ForSecure reply carries the keychain at field 10 (the reference
+  // reads response[10] first); the legacy position was metaData.e2eeInfo.
+  const rawE2eeInfo = readField(result, 10) ?? metaData?.e2eeInfo ?? metaData?.E2EEInfo
   if (rawE2eeInfo) {
     try {
       e2eeInfo =
