@@ -36,8 +36,8 @@ import nacl from 'tweetnacl'
 import { yomiDataPath } from '../../../util/data-dir.js'
 import { sendRequest } from '../../client/transport.js'
 import { LINE_APP_CONFIG } from '../../core/config.js'
-import { identityFor } from '../identity.js'
 import type { LoginIdentity } from '../identity.js'
+import { identityFor } from '../identity.js'
 import {
   checkPinCodeVerifiedQr,
   checkQrCodeVerifiedQr,

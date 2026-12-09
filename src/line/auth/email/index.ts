@@ -20,16 +20,15 @@
  */
 
 import { Buffer } from 'node:buffer'
-import { EventEmitter } from 'node:events'
 import crypto from 'node:crypto'
+import { EventEmitter } from 'node:events'
 import nacl from 'tweetnacl'
 import { sendRequest } from '../../client/transport.js'
 import { LINE_APP_CONFIG } from '../../core/config.js'
 import { computeSharedSecret } from '../../core/e2ee/crypto/crypto-primitives.js'
-import { identityFor } from '../identity.js'
 import type { LoginIdentity } from '../identity.js'
+import { identityFor } from '../identity.js'
 import { normalizeKeychainMetadata } from './normalize.js'
-import { parseBinaryReply } from './steps.js'
 import {
   aesEcbEncrypt,
   buildLoginMessage,
@@ -37,6 +36,7 @@ import {
   fetchE2eeKeychainMetadata,
   getRsaKeyInfo,
   loginV2Email,
+  parseBinaryReply,
   rsaEncryptLoginMessage,
 } from './steps.js'
 
@@ -141,12 +141,13 @@ export class LineEmailLogin extends EventEmitter {
           `https://${this.config.emailHost ?? this.config.host}${path}`,
           {
             headers: {
-            accept: 'application/json',
-            'user-agent': this.userAgent,
-            'x-line-application': this.lineApp,
-            ...headers,
+              accept: 'application/json',
+              'user-agent': this.userAgent,
+              'x-line-application': this.lineApp,
+              ...headers,
+            },
           },
-        })
+        )
         const text = await response.text()
         try {
           return JSON.parse(text)
@@ -284,7 +285,7 @@ export class LineEmailLogin extends EventEmitter {
     })
     this.emit('pinCreated', pin)
     let keychainMetadata: any = null
-    let verifier = first.verifier
+    const verifier = first.verifier
     if (!first.authToken) {
       if (!verifier) {
         throw new Error('loginZ returned neither a token nor a verifier')

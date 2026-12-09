@@ -21,10 +21,8 @@
 import { describe, expect, test } from 'bun:test'
 import { Buffer } from 'node:buffer'
 import { normalizeKeychainMetadata } from './email/normalize.js'
-import {
-  encodeCallBinary,
-  getRsaKeyInfo,
-} from './email/steps.js'
+import { encodeCallBinary } from './email/steps.js'
+import type { LoginIdentity, LoginMethod } from './identity.js'
 import {
   assertCellSupported,
   authPathFor,
@@ -33,7 +31,6 @@ import {
   LOGIN_MATRIX,
   usesCompactAuth,
 } from './identity.js'
-import type { LoginIdentity, LoginMethod } from './identity.js'
 import { normalizePhoneInput } from './phone-region.js'
 import { verifyLoginCertificate } from './pwless/steps.js'
 import { qrCodeLoginV2ForSecureQr } from './qr/steps.js'
@@ -54,9 +51,7 @@ describe('identity routing (the matrix wire map)', () => {
     // ANDROIDSECONDARY 26.6.2 is refused by secpwless ("update the LINE
     // app") and CHROMEOS 403s — IOSIPAD passes the gate (probed live).
     expect(deviceFor('secondary', 'phone').clientType).toBe('IOSIPAD')
-    expect(deviceFor('secondary', 'email').clientType).toBe(
-      'ANDROIDSECONDARY',
-    )
+    expect(deviceFor('secondary', 'email').clientType).toBe('ANDROIDSECONDARY')
     expect(deviceFor('secondary', 'qr').clientType).toBe('ANDROIDSECONDARY')
     expect(deviceFor('primary', 'email').clientType).toBe('DESKTOPMAC')
     expect(deviceFor('primary', 'qr').clientType).toBe('DESKTOPMAC')
@@ -81,8 +76,9 @@ describe('identity routing (the matrix wire map)', () => {
     for (const identity of ['primary', 'secondary'] as const) {
       for (const method of ['email'] as const) {
         expect(
-          LOGIN_MATRIX.find((c) => c.identity === identity && c.method === method)
-            ?.status,
+          LOGIN_MATRIX.find(
+            (c) => c.identity === identity && c.method === method,
+          )?.status,
         ).toBe('verified')
       }
     }
@@ -242,7 +238,11 @@ describe('secondary x qr keychain (field 10)', () => {
       config: { systemName: 'system-x', modelName: 'model-x' },
       sendQr: async () => LIVE_REPLY,
     }
-    const parsed = await qrCodeLoginV2ForSecureQr(ctx as any, 'sqr-x', 'nonce-x')
+    const parsed = await qrCodeLoginV2ForSecureQr(
+      ctx as any,
+      'sqr-x',
+      'nonce-x',
+    )
     expect(parsed.accessToken).toContain('eyJ0eXAiOiJKV1Qi')
     expect(parsed.mid).toBe('uead1f6570fff933017809fce477e1f97')
     expect(parsed.e2eeInfo).not.toBeNull()

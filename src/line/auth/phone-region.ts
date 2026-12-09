@@ -9,7 +9,6 @@
  * one can (country code -> region).
  */
 
-
 /** Country calling code -> LINE region code (longest match first). */
 const CALLING_CODE_TO_REGION: [string, string][] = [
   ['886', 'TW'],

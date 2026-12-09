@@ -117,7 +117,7 @@ export const LOGIN_MATRIX: MatrixCell[] = [
     identity: 'secondary',
     method: 'phone',
     status: 'broken',
-    note: 'runs as IOSIPAD; the flow reaches loginV2 (PAAK + E2EE key all pass) but token issuance is refused code=0 — matching the #6 reporter\'s independent IOSIPAD finding; other types fail earlier (ANDROIDSECONDARY/WEAROS/ANDROID [100], CHROMEOS/WATCHOS 403)',
+    note: "runs as IOSIPAD; the flow reaches loginV2 (PAAK + E2EE key all pass) but token issuance is refused code=0 — matching the #6 reporter's independent IOSIPAD finding; other types fail earlier (ANDROIDSECONDARY/WEAROS/ANDROID [100], CHROMEOS/WATCHOS 403)",
   },
   {
     identity: 'secondary',
@@ -167,5 +167,9 @@ export function renderMatrix(): string {
     })
     return `  ${identity.padEnd(10)} ${cells.join('  |  ')}`
   })
-  return ['Login matrix (identity x method):', ...rows, '(run `yomi login <identity> <method>`)'].join('\n')
+  return [
+    'Login matrix (identity x method):',
+    ...rows,
+    '(run `yomi login <identity> <method>`)',
+  ].join('\n')
 }

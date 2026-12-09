@@ -9,12 +9,12 @@
  */
 
 import readline from 'node:readline/promises'
+import type { LoginIdentity, LoginMethod } from '../line/auth/identity.js'
 import {
   assertCellSupported,
   cellStatus,
   renderMatrix,
 } from '../line/auth/identity.js'
-import type { LoginIdentity, LoginMethod } from '../line/auth/identity.js'
 import { normalizePhoneInput } from '../line/auth/phone-region.js'
 import { LineProtocolService } from '../line/core/service.js'
 
@@ -164,7 +164,9 @@ async function runCell(
   assertCellSupported(identity, method)
   const cell = cellStatus(identity, method)
   if (cell) {
-    console.log(`[Yomi] Cell ${identity} x ${method}: ${cell.status} — ${cell.note}`)
+    console.log(
+      `[Yomi] Cell ${identity} x ${method}: ${cell.status} — ${cell.note}`,
+    )
   }
 
   if (method === 'phone') {
@@ -180,7 +182,10 @@ async function runCell(
     const normalized = normalizePhoneInput(raw, persistedRegion)
     if ('error' in normalized) {
       console.error(`[Yomi] ${normalized.error}`)
-      const region = await promptFor(rl, 'Region code (e.g. TW, JP, TH, ID, US)')
+      const region = await promptFor(
+        rl,
+        'Region code (e.g. TW, JP, TH, ID, US)',
+      )
       const retry = normalizePhoneInput(raw, persistedRegion, region)
       if ('error' in retry) {
         throw new Error(retry.error)
@@ -194,14 +199,20 @@ async function runCell(
         },
       })
     }
-    return runPwlessLogin(service, identity, normalized.phone, normalized.region, {
-      onPin: (pin) => {
-        console.log(`[Yomi] PIN: ${pin}`)
-        console.log(
-          '[Yomi] Enter this PIN in the LINE app on your primary phone, then approve the new device.',
-        )
+    return runPwlessLogin(
+      service,
+      identity,
+      normalized.phone,
+      normalized.region,
+      {
+        onPin: (pin) => {
+          console.log(`[Yomi] PIN: ${pin}`)
+          console.log(
+            '[Yomi] Enter this PIN in the LINE app on your primary phone, then approve the new device.',
+          )
+        },
       },
-    })
+    )
   }
 
   if (method === 'email') {
@@ -214,18 +225,16 @@ async function runCell(
           '[Yomi] Enter this PIN in the LINE app on your primary phone.',
         )
       })
-      service
-        .startEmailLogin(identity, email, password)
-        .then(
-          () => {
-            const profile = service.profile ?? null
-            resolve({
-              mid: profile?.mid ?? null,
-              displayName: profile?.displayName ?? null,
-            })
-          },
-          (error: any) => reject(error),
-        )
+      service.startEmailLogin(identity, email, password).then(
+        () => {
+          const profile = service.profile ?? null
+          resolve({
+            mid: profile?.mid ?? null,
+            displayName: profile?.displayName ?? null,
+          })
+        },
+        (error: any) => reject(error),
+      )
     })
     return result
   }

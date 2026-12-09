@@ -22,12 +22,8 @@ import { Buffer } from 'node:buffer'
 import crypto from 'node:crypto'
 import { encodeCallMessage } from '../../core/thrift/index.js'
 import type { ThriftFieldTuple } from '../../core/thrift/types.js'
-import {
-  authPathFor,
-  identityFor,
-  usesCompactAuth,
-} from '../identity.js'
 import type { LoginIdentity } from '../identity.js'
+import { authPathFor, identityFor, usesCompactAuth } from '../identity.js'
 
 /** getRSAKeyInfo path (binary protocol, identity-independent). */
 export const RSA_KEY_INFO_PATH = '/api/v3/TalkService.do'
@@ -302,7 +298,8 @@ export function rsaEncryptLoginMessage(
     return Buffer.from([0x80 | octets.length, ...octets])
   }
   const asn1Int = (buf: Buffer): Buffer => {
-    const positive = buf[0] & 0x80 ? Buffer.concat([Buffer.from([0]), buf]) : buf
+    const positive =
+      buf[0] & 0x80 ? Buffer.concat([Buffer.from([0]), buf]) : buf
     return Buffer.concat([
       Buffer.from([0x02]),
       derLen(positive.length),

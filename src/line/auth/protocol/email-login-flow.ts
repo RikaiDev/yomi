@@ -68,7 +68,10 @@ export async function performEmailLogin(
     }
     service.profile = await service.client.getProfile()
     if (service.profile?.displayName) {
-      await service.credentialStore.set('displayName', service.profile.displayName)
+      await service.credentialStore.set(
+        'displayName',
+        service.profile.displayName,
+      )
     }
     log?.info?.('profile.ok', {
       displayName: service.profile?.displayName ?? null,

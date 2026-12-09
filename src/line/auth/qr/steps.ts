@@ -17,6 +17,7 @@
  */
 
 import { appendFileSync } from 'node:fs'
+import { yomiDataPath } from '../../../util/data-dir.js'
 import {
   boolField,
   encodeCallMessage,
@@ -24,7 +25,6 @@ import {
   structField,
 } from '../../core/thrift/index.js'
 import type { ThriftFieldTuple } from '../../core/thrift/types.js'
-import { yomiDataPath } from '../../../util/data-dir.js'
 
 /** Default long-poll hops when the server does not specify them. */
 export const QR_POLL_MAX_COUNT = 12
@@ -85,7 +85,7 @@ function dbg(label: string, result: unknown, statusCode?: unknown): void {
   // terminal cannot be pasted back reliably, so every wire record also lands
   // in the data dir where support tooling can read it.
   try {
-    appendFileSync(yomiDataPath('qr-login-debug.log'), line + '\n')
+    appendFileSync(yomiDataPath('qr-login-debug.log'), `${line}\n`)
   } catch {
     // Logging must never break the login flow.
   }
@@ -197,11 +197,9 @@ export async function verifyCertificateQr(
   const certFields: ThriftFieldTuple[] = cert
     ? [stringField(1, sqr), stringField(2, cert)]
     : [stringField(1, sqr)]
-  const data = encodeCallMessage(
-    'verifyCertificate',
-    ctx.seq++,
-    [structField(1, certFields)],
-  )
+  const data = encodeCallMessage('verifyCertificate', ctx.seq++, [
+    structField(1, certFields),
+  ])
   const result = await ctx.sendQr(data)
   dbg('verifyCertificate', result, (result as any).statusCode)
   if (replyError(result)) {
@@ -308,7 +306,8 @@ export async function qrCodeLoginV2ForSecureQr(
   let e2eeInfo: any = null
   // The ForSecure reply carries the keychain at field 10 (the reference
   // reads response[10] first); the legacy position was metaData.e2eeInfo.
-  const rawE2eeInfo = readField(result, 10) ?? metaData?.e2eeInfo ?? metaData?.E2EEInfo
+  const rawE2eeInfo =
+    readField(result, 10) ?? metaData?.e2eeInfo ?? metaData?.E2EEInfo
   if (rawE2eeInfo) {
     try {
       e2eeInfo =

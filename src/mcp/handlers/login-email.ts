@@ -17,8 +17,8 @@ import {
   inputResponse,
 } from '@modelcontextprotocol/server'
 import type { LineProtocolService } from '../../line/core/service.js'
-import { buildAcknowledgementForm } from './login-copy.js'
 import type { LoginForm } from './login-copy.js'
+import { buildAcknowledgementForm } from './login-copy.js'
 import {
   finishPendingEmailLogin,
   getLivePendingEmailLogin,
@@ -161,7 +161,8 @@ export async function handleLoginEmail(
       password?: unknown
     }
     const email = typeof content?.email === 'string' ? content.email : ''
-    const password = typeof content?.password === 'string' ? content.password : ''
+    const password =
+      typeof content?.password === 'string' ? content.password : ''
     if (!email || !password) {
       return toolError('Email and password are both required.')
     }

@@ -174,10 +174,16 @@ async function handleLoginElicitation(
   }
 
   try {
-    const { mid, displayName } = await runPwlessLogin(service, identity, phone, region, {
-      onPin,
-      onWaitingBiometric: onBiometric,
-    })
+    const { mid, displayName } = await runPwlessLogin(
+      service,
+      identity,
+      phone,
+      region,
+      {
+        onPin,
+        onWaitingBiometric: onBiometric,
+      },
+    )
     log.info('login.complete', { mid })
     return {
       content: [
@@ -483,7 +489,12 @@ export async function handleLogin(
       ? handleLoginElicitation(server, service, 'primary', phoneArgs)
       : handleLoginMrtr(service, phoneArgs, inputResponses)
   }
-  return handleLoginNoElicitation(service, 'primary', phoneArgs, supportsMcpApps(capabilities))
+  return handleLoginNoElicitation(
+    service,
+    'primary',
+    phoneArgs,
+    supportsMcpApps(capabilities),
+  )
 }
 
 /**
@@ -551,7 +562,12 @@ export async function handleLoginComplete() {
         content: [
           {
             type: 'text' as const,
-            text: jsonText({ loggedIn: true, method: 'email', mid, displayName }),
+            text: jsonText({
+              loggedIn: true,
+              method: 'email',
+              mid,
+              displayName,
+            }),
           },
         ],
       }

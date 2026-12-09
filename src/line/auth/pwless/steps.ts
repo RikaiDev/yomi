@@ -146,7 +146,7 @@ export async function checkPinCodeVerified(
     ]
     const data = encodeCallMessage('checkPinCodeVerified', ctx.seq++, fields)
     const result = await ctx.sendPwlessLongPoll(data)
-  dbg('checkPinCodeVerified', result)
+    dbg('checkPinCodeVerified', result)
     if (result.error === 'timeout' || result.error) {
       continue
     }
@@ -216,7 +216,7 @@ export async function checkPaakAuthenticated(
     ]
     const data = encodeCallMessage('checkPaakAuthenticated', ctx.seq++, fields)
     const result = await ctx.sendPwlessLongPoll(data)
-  dbg('checkPaakAuthenticated', result)
+    dbg('checkPaakAuthenticated', result)
     if (result.error === 'timeout' || result.error) {
       continue
     }

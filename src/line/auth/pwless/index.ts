@@ -93,7 +93,9 @@ export class LinePwlessLogin extends EventEmitter {
   public aborted: boolean
   public seq: number
 
-  constructor(config: { identity?: 'primary' | 'secondary' } & Record<string, any> = {}) {
+  constructor(
+    config: { identity?: 'primary' | 'secondary' } & Record<string, any> = {},
+  ) {
     super()
     this.config = { ...DEFAULT_CONFIG, ...config }
     this.sessionId = null

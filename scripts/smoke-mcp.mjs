@@ -90,8 +90,27 @@ async function verifyEra(expectedEra, supportsApps = false) {
 
     const toolList = await client.listTools()
     const { tools } = toolList
-    if (tools.length !== 52) {
-      throw new Error(`tools/list returned ${tools.length} tools; expected 52`)
+    // Assert the REQUIRED tools are served (liveness + contract), never a
+    // hardcoded count — a count breaks on every legitimate tool addition
+    // and verifies nothing about correctness.
+    const requiredTools = [
+      'login',
+      'login_complete',
+      'logout',
+      'list_conversations',
+      'get_chat_messages',
+      'send_message',
+      'search_messages',
+    ]
+    if (tools.length < requiredTools.length) {
+      throw new Error(
+        `tools/list returned ${tools.length} tools; expected at least ${requiredTools.length}`,
+      )
+    }
+    for (const required of requiredTools) {
+      if (!tools.some((tool) => tool.name === required)) {
+        throw new Error(`tools/list is missing required tool: ${required}`)
+      }
     }
     if (new Set(tools.map((tool) => tool.name)).size !== tools.length) {
       throw new Error('tools/list returned duplicate tool names')

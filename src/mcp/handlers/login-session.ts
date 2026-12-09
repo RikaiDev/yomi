@@ -92,7 +92,7 @@ export function getLivePendingLogin(now: number): PendingLogin | null {
  */
 export function startPendingLogin(
   service: LineProtocolService,
-  identity: 'primary' | 'secondary',
+  _identity: 'primary' | 'secondary',
   phone: string,
   region: string,
 ): PendingLogin {
@@ -336,7 +336,6 @@ export async function finishPendingQrLogin(
   return pending.finish()
 }
 
-
 /** How long a live pending email login stays reusable. */
 export const EMAIL_LIVE_WINDOW_MS = 10 * 60 * 1000
 
@@ -355,7 +354,9 @@ export function getPendingEmailLogin(): PendingEmailLogin | null {
   return pendingEmailLogin
 }
 
-export function getLivePendingEmailLogin(now: number): PendingEmailLogin | null {
+export function getLivePendingEmailLogin(
+  now: number,
+): PendingEmailLogin | null {
   if (!pendingEmailLogin) return null
   return now - pendingEmailLogin.startedAt < EMAIL_LIVE_WINDOW_MS
     ? pendingEmailLogin
