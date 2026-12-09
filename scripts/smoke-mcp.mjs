@@ -294,7 +294,12 @@ async function freePort() {
  */
 async function verifyDaemonAutoStart() {
   const port = await freePort()
-  const daemonInfoPath = join(dataDir, 'daemon.json')
+  // A FRESH data dir for this section: the mrtr section's serve process
+  // auto-starts its own daemon bound to the shared dir's socket, and on
+  // Windows that lingering socket file makes this section's daemon child
+  // fail with EADDRINUSE (observed live on the mcpb runner).
+  const daemonDataDir = mkdtempSync(join(tmpdir(), 'yomi-smoke-daemon-'))
+  const daemonInfoPath = join(daemonDataDir, 'daemon.json')
   if (existsSync(daemonInfoPath)) {
     throw new Error('daemon-backed probe started with a stale daemon.json')
   }
@@ -312,8 +317,8 @@ async function verifyDaemonAutoStart() {
   })
   const env = {
     ...process.env,
-    YOMI_DATA_DIR: dataDir,
-    YOMI_INDEX_DB_PATH: dbPath,
+    YOMI_DATA_DIR: daemonDataDir,
+    YOMI_INDEX_DB_PATH: join(daemonDataDir, 'index.db'),
     YOMI_NO_KEYCHAIN: '1',
     YOMI_NO_UPDATE_CHECK: '1',
     YOMI_PORT: String(port),
@@ -343,7 +348,7 @@ async function verifyDaemonAutoStart() {
     if (!existsSync(daemonInfoPath)) {
       // Surface the daemon child's own stderr tail — its failure reason is
       // invisible otherwise (the child logs to <dataDir>/daemon.log).
-      const logPath = join(dataDir, 'daemon.log')
+      const logPath = join(daemonDataDir, 'daemon.log')
       let tail = '(no daemon.log)'
       try {
         const lines = readFileSync(logPath, 'utf8').split('\n')
