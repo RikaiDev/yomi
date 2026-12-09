@@ -194,7 +194,15 @@ export class LineQrLogin extends EventEmitter {
       throw new Error('QR scan not confirmed within the polling window')
     }
 
-    // Step 4: Certificate fast-path, else PIN
+    // Step 4: Certificate fast-path, else PIN.
+    //
+    // `verifyCertificate` is a MANDATORY protocol step, not an optional
+    // shortcut: the server requires it (success OR its error reply) to
+    // advance the session into the state where `createPinCode` is legal.
+    // Skipping it makes createPinCode fail with the QR-expired error even
+    // seconds after the scan (observed live). With a stored certificate the
+    // call succeeds and skips the PIN; without one the expected error reply
+    // moves the flow to the PIN path — exactly the reference behaviour.
     let pinVerified = true
     try {
       pinVerified = await verifyCertificateQr(

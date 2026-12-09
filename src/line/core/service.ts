@@ -72,6 +72,7 @@ export class LineProtocolService extends EventEmitter {
   // (still present for compile completeness).
   public startPwlessLogin!: (phone: string, region: string) => Promise<any>
   public startQrLogin!: () => Promise<any>
+  public startEmailLogin!: (email: string, password: string) => Promise<any>
   public logout!: () => Promise<void>
   public invalidateSession!: (reason?: string) => Promise<void>
   public tryRefreshToken!: () => Promise<boolean>

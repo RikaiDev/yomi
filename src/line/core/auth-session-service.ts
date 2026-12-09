@@ -2,7 +2,11 @@
  * LINE core auth/session capability.
  */
 
-import { performPwlessLogin, performQrLogin } from '../auth/protocol/index.js'
+import {
+  performEmailLogin,
+  performPwlessLogin,
+  performQrLogin,
+} from '../auth/protocol/index.js'
 import { performLogout } from './auth-session-logout.js'
 import {
   resumeSession as resumeSessionImpl,
@@ -52,6 +56,27 @@ export function createAuthSessionService(
     async startQrLogin(): Promise<any> {
       return performQrLogin(
         service,
+        states.LOGGING_IN,
+        states.CONNECTED,
+        states.ERROR,
+      )
+    },
+
+    /**
+     * Start the email+password login process.
+     *
+     * The reference-recommended login for assistant-driven sessions: no
+     * push prompt, only the PIN the user types on the primary phone.
+     *
+     * @param email - LINE account email.
+     * @param password - LINE account password.
+     * @returns Promise resolving to the login result.
+     */
+    async startEmailLogin(email: string, password: string): Promise<any> {
+      return performEmailLogin(
+        service,
+        email,
+        password,
         states.LOGGING_IN,
         states.CONNECTED,
         states.ERROR,

@@ -235,18 +235,26 @@ export async function checkPinCodeVerifiedQr(
   maxCount: number,
   intervalSec: number,
 ): Promise<boolean> {
+  // Entering the PIN and approving the device are TWO phone-side actions,
+  // and the long-poll releases on EACH session state change. The live trace
+  // showed the first release ~7s after issue — the PIN submission, not the
+  // approval — and completing the exchange on it raced the human's approval
+  // and died with the server's error 4. The server's own contract
+  // (longPollingMaxCount, observed 2) budgets the hops for exactly this:
+  // consume them all, treating any release as progress, and only report
+  // failure when no hop ever releases.
+  let released = false
   for (let i = 0; i < maxCount; i++) {
     if (ctx.aborted) return false
     const fields: ThriftFieldTuple[] = [structField(1, [stringField(1, sqr)])]
     const data = encodeCallMessage('checkPinCodeVerified', ctx.seq++, fields)
     const result = await ctx.sendQrLongPoll(data, sqr, intervalSec * 1000)
     dbg('checkPinCodeVerified', result, (result as any).statusCode)
-    // Same three-way hop semantics as the QR-scan poll above. The premature
-    // "verified" here was exactly what raced the flow past the human's PIN
-    // entry and produced the server's "QR expired" on the final call.
-    if ((result as any).statusCode === 200 && !replyError(result)) return true
+    if ((result as any).statusCode === 200 && !replyError(result)) {
+      released = true
+    }
   }
-  return false
+  return released
 }
 
 /**

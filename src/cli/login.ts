@@ -86,18 +86,46 @@ async function promptFor(
 }
 
 /**
- * Parse `--phone`/`--region`/`--qr` flags out of CLI args.
+ * Prompt for a secret with input echo suppressed while typing.
+ *
+ * @param rl - Open readline interface.
+ * @param label - Prompt label.
+ * @returns Trimmed user input.
+ */
+async function promptSecret(
+  rl: readline.Interface,
+  label: string,
+): Promise<string> {
+  const output = (rl as any).output
+  const originalWrite = output.write.bind(output)
+  // The label prints visibly; only the typed characters are muted.
+  originalWrite(`${label}: `)
+  output.write = () => true
+  try {
+    const value = await rl.question('')
+    output.write = originalWrite
+    output.write('\n')
+    return value.trim()
+  } finally {
+    output.write = originalWrite
+  }
+}
+
+/**
+ * Parse `--phone`/`--region`/`--email`/`--qr` flags out of CLI args.
  *
  * @param argv - Arguments following `login`.
- * @returns Parsed phone/region (undefined when not supplied) and the qr flag.
+ * @returns Parsed phone/region/email (undefined when not supplied) and flags.
  */
 function parseLoginArgs(argv: string[]): {
   phone?: string
   region?: string
+  email?: string
   qr: boolean
 } {
   let phone: string | undefined
   let region: string | undefined
+  let email: string | undefined
   let qr = false
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === '--phone') {
@@ -106,11 +134,20 @@ function parseLoginArgs(argv: string[]): {
     } else if (argv[i] === '--region') {
       region = argv[i + 1]
       i++
+    } else if (argv[i] === '--email') {
+      const next = argv[i + 1]
+      if (next && !next.startsWith('--')) {
+        email = next
+        i++
+      } else {
+        // Flag with no value: prompt for the email interactively.
+        email = ''
+      }
     } else if (argv[i] === '--qr') {
       qr = true
     }
   }
-  return { phone, region, qr }
+  return { phone, region, email, qr }
 }
 
 /**
@@ -193,6 +230,36 @@ export async function cliLogin(argv: string[]): Promise<number> {
           )
         })
         service.startQrLogin().then(
+          () => {
+            const profile = service.profile ?? null
+            resolve({
+              mid: profile?.mid ?? null,
+              displayName: profile?.displayName ?? null,
+            })
+          },
+          (error: any) => reject(error),
+        )
+      })
+      console.log(
+        `[Yomi] Login successful. mid=${result.mid ?? 'unknown'} displayName=${result.displayName ?? 'unknown'}`,
+      )
+      return 0
+    }
+
+    if (parsed.email !== undefined) {
+      console.log(
+        '[Yomi] Starting email login. A PIN will be shown here — enter it on your phone when LINE asks for the verification code.',
+      )
+      const email = parsed.email || (await promptFor(rl, 'LINE email'))
+      const password = await promptSecret(rl, 'LINE password')
+      const result = await new Promise<PwlessLoginResult>((resolve, reject) => {
+        service.on('pinCreated', (pin: string) => {
+          console.log(`[Yomi] PIN: ${pin}`)
+          console.log(
+            '[Yomi] Enter this PIN in the LINE app on your primary phone.',
+          )
+        })
+        service.startEmailLogin(email, password).then(
           () => {
             const profile = service.profile ?? null
             resolve({
