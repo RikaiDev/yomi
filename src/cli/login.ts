@@ -1,11 +1,12 @@
 /**
- * The login matrix's TTY front-end.
+ * The TTY front-end for `yomi login`.
  *
- * The surface is the matrix itself: `yomi login [identity] [method]` picks a
- * cell (primary|secondary x phone|email|qr), `yomi login` prints the matrix
- * with each cell's live status and asks. Legacy flags (--phone/--qr/--email)
- * are deleted — the cell address is the interface. `runPwlessLogin` stays
- * the ONE passwordless sequence, shared with the MCP login tools.
+ * `yomi login [identity] [method]` picks a device slot (primary|secondary)
+ * and a login method (phone|email|qr); `yomi login` with no arguments prints
+ * the options with each one's live status and asks. Legacy flags
+ * (--phone/--qr/--email) are deleted — the two positional arguments are the
+ * interface. `runPwlessLogin` stays the ONE passwordless sequence, shared
+ * with the MCP login tools.
  */
 
 import readline from 'node:readline/promises'
@@ -14,6 +15,7 @@ import {
   assertCellSupported,
   cellStatus,
   renderMatrix,
+  statusLabel,
 } from '../line/auth/identity.js'
 import { normalizePhoneInput } from '../line/auth/phone-region.js'
 import { LineProtocolService } from '../line/core/service.js'
@@ -102,8 +104,8 @@ async function promptSecret(
 }
 
 /**
- * Parse the matrix cell address: `login [identity] [method]`.
- * Flags are gone — a leading `--` argument is rejected with the new usage.
+ * Parse the login arguments: `login [identity] [method]`.
+ * Flags are gone — a leading `--` argument is rejected with the usage.
  */
 function parseCellAddress(argv: string[]): {
   identity?: LoginIdentity
@@ -111,9 +113,7 @@ function parseCellAddress(argv: string[]): {
 } {
   const positional = argv.filter((a) => !a.startsWith('--'))
   if (positional.length !== argv.length || positional.length > 2) {
-    throw new Error(
-      'Usage: yomi login [primary|secondary] [phone|email|qr] — flags are gone, the cell address is the interface',
-    )
+    throw new Error('Usage: yomi login [primary|secondary] [phone|email|qr]')
   }
   const [identity, method] = positional
   return {
@@ -122,7 +122,7 @@ function parseCellAddress(argv: string[]): {
   }
 }
 
-/** Ask for any missing half of the cell address. */
+/** Ask for any missing half of the login choice. */
 async function askCell(
   rl: readline.Interface,
   identity?: LoginIdentity,
@@ -154,7 +154,7 @@ async function askCell(
   return { identity: id!, method: m! }
 }
 
-/** Run one matrix cell to completion; returns the profile identity. */
+/** Run one login choice (device slot + method) to completion. */
 async function runCell(
   rl: readline.Interface,
   service: LineProtocolService,
@@ -165,7 +165,7 @@ async function runCell(
   const cell = cellStatus(identity, method)
   if (cell) {
     console.log(
-      `[Yomi] Cell ${identity} x ${method}: ${cell.status} — ${cell.note}`,
+      `[Yomi] Login ${identity} + ${method}: ${statusLabel(cell.status)} — ${cell.note}`,
     )
   }
 
@@ -285,8 +285,8 @@ async function runCell(
 }
 
 /**
- * The matrix CLI: `yomi login [identity] [method]`, `yomi login` for the
- * annotated matrix picker.
+ * The login CLI: `yomi login [identity] [method]`, `yomi login` with no
+ * arguments for the annotated picker.
  */
 export async function cliLogin(argv: string[]): Promise<number> {
   const rl = readline.createInterface({

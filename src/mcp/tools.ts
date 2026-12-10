@@ -14,7 +14,7 @@ import type { Tool } from '@modelcontextprotocol/server'
 
 export const TOOLS: Tool[] = [
   {
-    description: `Log in to LINE by picking a matrix cell: identity (primary | secondary) x method (phone | email | qr). Cell status: primary x email = verified; secondary x email = verified (dual login — the official desktop app stays signed in); primary x phone = historical (the PIN prompt stopped being delivered, #8); secondary x phone = unsupported (desktop-only endpoint); primary x qr = historical; secondary x qr = broken (server error 4). Email asks for the account credentials through a form (never tool arguments) and relays the PIN; qr returns a QR image to scan; login_complete relays the PIN and completes the login. Both arguments are required.`,
+    description: `Log in to LINE. Pick a device slot (identity: primary | secondary) and a login method (phone | email | qr). identity defaults to secondary — it coexists with the official desktop app; primary uses the desktop-app slot, so signing in signs the official desktop app out. Verified live 2026-12-09: secondary email, secondary qr, primary phone, primary email, primary qr. Not usable now: secondary phone (LINE refuses token issuance for the tested device types). Email asks for the account credentials through a form (never tool arguments) and relays the PIN; qr returns a QR image to scan; login_complete relays the PIN and completes the login. Only method is required.`,
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -22,7 +22,7 @@ export const TOOLS: Tool[] = [
           type: 'string',
           enum: ['primary', 'secondary'],
           description:
-            'The device slot to register. Default SECONDARY (ANDROIDSECONDARY — coexists with the official desktop app; live-verified). primary = DESKTOPMAC: evicts the official desktop app (live-verified 2026-12-09).',
+            'The device slot to register. Default: secondary — coexists with the official desktop app. primary uses the desktop-app slot: signing in signs the official desktop app out (live-verified 2026-12-09).',
         },
         method: {
           type: 'string',
@@ -37,7 +37,7 @@ export const TOOLS: Tool[] = [
   },
   {
     description:
-      "Finish a login that `login` started on a client without form elicitation. No arguments. Call immediately after `login` returns — do not wait for the human. Blocks while they scan/approve (QR) or enter the PIN (skipped if a stored certificate is valid), then returns the profile. Relays the PIN when the cell's flow issues one. Errors if no login is pending.",
+      'Finish a login that `login` started on a client without form elicitation. No arguments. Call immediately after `login` returns — do not wait for the human. Blocks while they scan/approve (QR) or enter the PIN (skipped if a stored certificate is valid), then returns the profile. Relays the PIN when the flow issues one. Errors if no login is pending.',
     inputSchema: {
       type: 'object' as const,
       properties: {},

@@ -111,13 +111,13 @@ export const LOGIN_MATRIX: MatrixCell[] = [
     identity: 'primary',
     method: 'qr',
     status: 'verified',
-    note: 'verified live 2026-12-09 on the legy edge (PIN skipped via the stored certificate; EVICTS the official desktop app despite cmode SECONDARY — live-verified). Default to the secondary cell for coexistence',
+    note: 'verified live 2026-12-09 on the legy edge (PIN skipped via the stored certificate; EVICTS the official desktop app despite cmode SECONDARY — live-verified). Default to secondary for coexistence',
   },
   {
     identity: 'secondary',
     method: 'phone',
     status: 'broken',
-    note: "runs as IOSIPAD; the flow reaches loginV2 (PAAK + E2EE key all pass) but token issuance is refused code=0 — matching the #6 reporter's independent IOSIPAD finding; other types fail earlier (ANDROIDSECONDARY/WEAROS/ANDROID [100], CHROMEOS/WATCHOS 403)",
+    note: 'runs as IOSIPAD; the flow reaches loginV2 (PAAK + E2EE key all pass) but token issuance is refused code=0 — an independent IOSIPAD report shows the same; other types fail earlier (ANDROIDSECONDARY/WEAROS/ANDROID [100], CHROMEOS/WATCHOS 403)',
   },
   {
     identity: 'secondary',
@@ -145,7 +145,7 @@ export function assertCellSupported(
     (c) => c.identity === identity && c.method === method,
   )
   if (!cell) {
-    throw new Error(`unknown login cell: ${identity} ${method}`)
+    throw new Error(`unknown login combination: ${identity} ${method}`)
   }
 }
 
@@ -156,20 +156,34 @@ export function cellStatus(identity: LoginIdentity, method: LoginMethod) {
   )
 }
 
-/** Render the matrix as the CLI's pick list (status annotated). */
+/** Reader-facing label for a cell's status (the raw enum is wire jargon). */
+export function statusLabel(status: MatrixCell['status']): string {
+  switch (status) {
+    case 'verified':
+      return 'works (verified live)'
+    case 'unverified':
+      return 'untested'
+    case 'historical':
+      return 'worked before, untested now'
+    case 'broken':
+      return 'not usable now'
+  }
+}
+
+/** Render the login options as the CLI's pick list (status annotated). */
 export function renderMatrix(): string {
   const methods: LoginMethod[] = ['phone', 'email', 'qr']
   const identities: LoginIdentity[] = ['primary', 'secondary']
   const rows = identities.map((identity) => {
     const cells = methods.map((method) => {
       const cell = cellStatus(identity, method)
-      return `${method}: ${cell ? cell.status : '?'}`
+      return `${method}: ${cell ? statusLabel(cell.status) : '?'}`
     })
     return `  ${identity.padEnd(10)} ${cells.join('  |  ')}`
   })
   return [
-    'Login matrix (identity x method):',
+    'Log in to LINE — choose a device slot and a login method:',
     ...rows,
-    '(run `yomi login <identity> <method>`)',
+    '(run `yomi login <identity> <method>`, e.g. `yomi login secondary email`)',
   ].join('\n')
 }

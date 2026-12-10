@@ -445,8 +445,8 @@ export async function handleLogin(
     capabilities = server.getClientCapabilities(),
     inputResponses,
   } = context
-  // The matrix cell address is required — no hidden defaults. The cell's
-  // live status is validated before anything opens a session.
+  // The device slot and method are required — no hidden defaults. The
+  // choice's live status is validated before anything opens a session.
   // The default identity is SECONDARY — it coexists with the official
   // desktop app; primary evicts it (live-verified 2026-12-09).
   const identity = args.identity === 'primary' ? 'primary' : 'secondary'
@@ -467,7 +467,7 @@ export async function handleLogin(
     // never tool arguments, so the password stays out of the transcript.
     if (era === 'legacy') {
       return toolError(
-        'Email login needs an MCP 2026-07-28 client (form elicitation). On this client, use the CLI cell command instead: `yomi login ' +
+        'Email login needs an MCP 2026-07-28 client (form elicitation). On this client, use the terminal command instead: `yomi login ' +
           identity +
           ' email`.',
       )
