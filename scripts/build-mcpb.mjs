@@ -144,9 +144,17 @@ for (const dir of ['types', 'src', '.cache']) {
   })
 }
 
+console.log('\n=== icon ===')
+const iconSrc = join(ROOT, 'desktop/mac-native/AppIcon_1024.png')
+if (existsSync(iconSrc)) {
+  cpSync(iconSrc, join(OUT, 'icon.png'))
+} else {
+  console.warn('icon source missing; manifest will omit icon')
+}
+
 console.log('\n=== manifest.json ===')
 const manifest = {
-  manifest_version: '0.1',
+  manifest_version: '0.3',
   name: 'yomi',
   display_name: 'Yomi (読み)',
   version: pkg.version,
@@ -156,11 +164,19 @@ const manifest = {
     'across every conversation — without a browser and without LINE\'s own ' +
     'client. Yomi speaks LINE\'s protocol directly, decrypts Letter-Sealing ' +
     '(E2EE) messages and media, and keeps everything on this machine.',
-  author: { name: 'RikaiDev' },
+  author: { name: 'RikaiDev', url: pkg.homepage },
   homepage: pkg.homepage,
+  documentation: pkg.homepage,
+  support: pkg.bugs?.url,
   repository: pkg.repository,
   license: pkg.license,
   keywords: pkg.keywords,
+  ...(existsSync(iconSrc)
+    ? { icon: 'icon.png', icons: [{ src: 'icon.png', size: '1024x1024' }] }
+    : {}),
+  privacy_policies: [
+    'https://github.com/RikaiDev/yomi/blob/main/PRIVACY.md',
+  ],
   server: {
     type: 'node',
     entry_point: 'run.mjs',
@@ -178,7 +194,7 @@ const manifest = {
   compatibility: {
     claude_desktop: '>=0.10.0',
     platforms: [TARGET_OS],
-    runtimes: { node: '>=20.0.0' },
+    runtimes: { node: pkg.engines?.node ?? '>=20.0.0' },
   },
 }
 writeFileSync(
@@ -189,5 +205,33 @@ writeFileSync(
 console.log('\n=== pack ===')
 run('npx', ['-y', '@anthropic-ai/mcpb', 'validate', 'manifest.json'], OUT)
 run('npx', ['-y', '@anthropic-ai/mcpb', 'pack', '.', `yomi-${TARGET_OS}-${TARGET_CPU}.mcpb`], OUT)
+
+const certEnv = process.env.MCPB_SIGN_CERT
+const keyEnv = process.env.MCPB_SIGN_KEY
+if (certEnv && keyEnv) {
+  console.log('\n=== sign ===')
+  const materialize = (value, name) => {
+    if (value.includes('-----BEGIN')) {
+      const p = join(OUT, name)
+      writeFileSync(p, value)
+      return p
+    }
+    return value
+  }
+  const cert = materialize(certEnv, '.mcpb-sign-cert.pem')
+  const key = materialize(keyEnv, '.mcpb-sign-key.pem')
+  const signArgs = ['-y', '@anthropic-ai/mcpb', 'sign', `yomi-${TARGET_OS}-${TARGET_CPU}.mcpb`, '--cert', cert, '--key', key]
+  const intermediates = process.env.MCPB_SIGN_INTERMEDIATE
+  if (intermediates) {
+    for (const part of intermediates.split(',').map((s) => s.trim()).filter(Boolean)) {
+      signArgs.push('--intermediate', materialize(part, `.mcpb-sign-intermediate-${signArgs.length}.pem`))
+    }
+  }
+  run('npx', signArgs, OUT)
+  run('npx', ['-y', '@anthropic-ai/mcpb', 'verify', `yomi-${TARGET_OS}-${TARGET_CPU}.mcpb`], OUT)
+} else {
+  console.log('\n=== sign ===')
+  console.log('skipped (set MCPB_SIGN_CERT and MCPB_SIGN_KEY to sign the .mcpb)')
+}
 
 console.log(`\nDone: ${join(OUT, `yomi-${TARGET_OS}-${TARGET_CPU}.mcpb`)}`)
