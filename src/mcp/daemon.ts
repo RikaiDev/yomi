@@ -863,6 +863,9 @@ export async function startDaemonInBackground(
       'daemon',
       'start',
       '--foreground',
+      // One-shot semantics: this child exists to serve one start. A takeover
+      // standby here would linger for every racing client connect.
+      '--no-takeover',
       ...(port ? ['--port', String(port)] : []),
     ],
     {

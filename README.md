@@ -392,6 +392,21 @@ npx @rikaidev/yomi daemon start
 
 Set `YOMI_STANDALONE=1` to run one server per client.
 
+### Keeping the daemon alive for HTTP-only clients
+
+The daemon watches its own event loop: when the machine is overloaded and the
+loop wedges, the daemon exits so the next client connect can start a fresh
+one. Stdio clients (Claude Desktop, Claude Code, Cursor) auto-start that
+replacement. HTTP-only clients — an OpenCode `remote` MCP entry, for example —
+can only probe the daemon's URL, so they see connection refused until
+something restarts the daemon.
+
+If all of your clients connect over HTTP, run the daemon under a supervisor
+(macOS launchd, Linux systemd) with `yomi daemon start --foreground`. A
+supervised start never quietly exits when a daemon is already running: it
+stands by, and takes over the port the moment that daemon exits, so the
+supervisor keeps the daemon available instead of losing track of it.
+
 ---
 ## Development
 

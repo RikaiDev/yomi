@@ -477,7 +477,7 @@ switch (cmd) {
     break;
   case 'daemon': {
     const subCmd = args[1] && !args[1].startsWith('-') ? args[1] : 'start';
-    const { startDaemonServer, stopDaemon, getRunningDaemon } = await load('mcp/daemon');
+    const { stopDaemon, getRunningDaemon } = await load('mcp/daemon');
     const { openDaemonStderr } = await load('util/daemon-log');
 
     if (subCmd === 'status') {
@@ -505,21 +505,50 @@ switch (cmd) {
       const portIdx = args.indexOf('--port');
       const port = portIdx >= 0 && args[portIdx + 1] ? parseInt(args[portIdx + 1], 10) : undefined;
 
+      if (isForeground) {
+        // Supervised start: when a daemon is already serving, stand by until
+        // it exits and take over, so a supervisor (launchd KeepAlive
+        // {SuccessfulExit: false}) never reads this process's exit 0 as
+        // "done" and stops watching a port held by a daemon it does not own.
+        // --no-takeover keeps one-shot semantics for internal detached spawns.
+        const { startForegroundDaemon } = await load('mcp/daemon-standby');
+        const result = await startForegroundDaemon({
+          port,
+          takeover: !args.includes('--no-takeover'),
+        });
+        if (!result.started) {
+          console.log(JSON.stringify({
+            started: false,
+            ...(result.info ?? {}),
+            message:
+              result.reason === 'already-running'
+                ? 'Daemon already running'
+                : 'Standby timed out waiting for the running daemon',
+          }));
+          process.exit(result.reason === 'already-running' ? 0 : 1);
+        }
+        break;
+      }
+
       const existing = await getRunningDaemon();
       if (existing) {
         console.log(JSON.stringify({ started: false, message: 'Daemon already running', ...existing }));
         process.exit(0);
       }
 
-      if (isForeground) {
-        await startDaemonServer({ port });
-        break;
-      }
-
       const { spawn } = await import('node:child_process');
       const child = spawn(
         process.execPath,
-        [process.argv[1], 'daemon', 'start', '--foreground', ...(port ? ['--port', String(port)] : [])],
+        [
+          process.argv[1],
+          'daemon',
+          'start',
+          '--foreground',
+          // One-shot: a detached auto-start child must serve once, not linger
+          // as a second standby supervisor for every racing client connect.
+          '--no-takeover',
+          ...(port ? ['--port', String(port)] : []),
+        ],
         {
           detached: true,
           // Keep the daemon's own logs: 'ignore' discarded the evidence every
@@ -550,7 +579,7 @@ switch (cmd) {
       await stopDaemon();
       await new Promise((r) => setTimeout(r, 500));
       const { spawn } = await import('node:child_process');
-      const child = spawn(process.execPath, [process.argv[1], 'daemon', 'start', '--foreground'], {
+      const child = spawn(process.execPath, [process.argv[1], 'daemon', 'start', '--foreground', '--no-takeover'], {
         detached: true,
         stdio: ['ignore', 'ignore', openDaemonStderr()],
         env: process.env,
@@ -571,7 +600,7 @@ switch (cmd) {
       }
     }
 
-    console.error(`Unknown daemon command: ${subCmd}\nUsage: yomi daemon [start|stop|status|restart] [--foreground] [--port <number>]`);
+    console.error(`Unknown daemon command: ${subCmd}\nUsage: yomi daemon [start|stop|status|restart] [--foreground] [--no-takeover] [--port <number>]`);
     process.exit(1);
   }
   case 'help':
@@ -583,6 +612,8 @@ Usage:
   yomi                Start the MCP stdio server (default, proxies to daemon if running)
   yomi serve          Same as above, explicit
   yomi daemon [...]   Manage background persistent MCP daemon (start|stop|status|restart)
+                      Foreground start stands by and takes over when a daemon
+                      already serves; --no-takeover keeps one-shot semantics.
   yomi login [...]    Run the passwordless login flow in a terminal
   yomi unsend <id>    Retract (unsend) a message sent within the last hour
   yomi help           Show this help
