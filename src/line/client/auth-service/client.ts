@@ -86,7 +86,11 @@ export function createAuthClient(runtime) {
         data,
         { 'X-Line-Access': runtime.authToken },
         30000,
-        { logger: getLineClientLog(runtime) },
+        {
+          logger: getLineClientLog(runtime),
+          lineApp: runtime.lineApp,
+          userAgent: runtime.userAgent,
+        },
       )
       if (result.nextToken) {
         runtime.authToken = result.nextToken
@@ -262,7 +266,11 @@ export function createAuthClient(runtime) {
         payload,
         { 'X-Line-Access': runtime.authToken },
         30000,
-        { logger: getLineClientLog(runtime) },
+        {
+          logger: getLineClientLog(runtime),
+          lineApp: runtime.lineApp,
+          userAgent: runtime.userAgent,
+        },
       )
       if (result.nextToken) {
         runtime.authToken = result.nextToken

@@ -24,6 +24,9 @@ interface TransportOptions {
     debug?: (event: string, context?: Record<string, unknown>) => void
     warn?: (event: string, context?: Record<string, unknown>) => void
   } | null
+  /** Session client identity; defaults to LINE_APP_CONFIG when absent. */
+  lineApp?: string
+  userAgent?: string
 }
 
 /**
@@ -81,8 +84,8 @@ export function sendRequest(
     const headers = {
       'Content-Type': 'application/x-thrift',
       Accept: 'application/x-thrift',
-      'X-Line-Application': LINE_APP_CONFIG.lineApp,
-      'User-Agent': LINE_APP_CONFIG.userAgent,
+      'X-Line-Application': options.lineApp || LINE_APP_CONFIG.lineApp,
+      'User-Agent': options.userAgent || LINE_APP_CONFIG.userAgent,
       'x-lal': 'ja_JP',
       'x-lpv': '1',
       ...extraHeaders,

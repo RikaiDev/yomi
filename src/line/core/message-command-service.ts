@@ -96,10 +96,12 @@ async function sendE2EEMedia(
   const { oid } = await uploadLineObsMediaObject({
     accessToken,
     data: encryptedFile,
+    lineApp: client.lineApp,
     mid,
     objectPath: `reqid-${crypto.randomUUID()}`,
     params: { name: spec.uploadName, type: 'file' },
     sid: spec.sid,
+    userAgent: client.userAgent,
   })
 
   // Auxiliary objects addressed by an oid suffix, plus any extra plaintext
@@ -114,10 +116,12 @@ async function sendE2EEMedia(
     await uploadLineObsMediaObject({
       accessToken,
       data: object.data,
+      lineApp: client.lineApp,
       mid,
       objectPath: `${oid}${object.suffix}`,
       params: {},
       sid: spec.sid,
+      userAgent: client.userAgent,
     })
   }
 

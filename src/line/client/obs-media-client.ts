@@ -12,6 +12,27 @@ const OBS_HOST = 'obs.line-apps.com'
 const OBS_UPLOAD_HOST = 'gwz.line.naver.jp'
 
 /**
+ * Resolve the client identity a request must present.
+ *
+ * A session token is bound to the client type it was issued to
+ * (e.g. ANDROIDSECONDARY vs DESKTOPMAC), so requests must carry the
+ * client's own lineApp/userAgent. Fall back to LINE_APP_CONFIG only when
+ * the caller has no session identity (legacy callers and login flows).
+ *
+ * @param client - LINE protocol client carrying the session identity.
+ * @returns Line application and user agent strings for request headers.
+ */
+function resolveClientIdentity(client: any): {
+  lineApp: string
+  userAgent: string
+} {
+  return {
+    lineApp: client?.lineApp || LINE_APP_CONFIG.lineApp,
+    userAgent: client?.userAgent || LINE_APP_CONFIG.userAgent,
+  }
+}
+
+/**
  * Download media sent by a legacy/non-E2EE Talk client.
  *
  * These messages do not carry the OID/SID pair used by the newer E2EE OBS
@@ -34,13 +55,14 @@ export async function downloadLineMessageData(
   const suffix = options.preview ? '/preview' : ''
   const namespace = options.square ? 'g2' : 'talk'
   const requestUrl = `https://${OBS_HOST}/r/${namespace}/m/${encodeURIComponent(messageId)}${suffix}`
+  const identity = resolveClientIdentity(client)
   const response = await fetch(requestUrl, {
     method: 'GET',
     headers: {
       Accept: 'application/json, text/plain, */*',
-      'User-Agent': LINE_APP_CONFIG.userAgent,
+      'User-Agent': identity.userAgent,
       'X-Line-Access': client.authToken,
-      'X-Line-Application': LINE_APP_CONFIG.lineApp,
+      'X-Line-Application': identity.lineApp,
     },
   })
   const bytes = Buffer.from(await response.arrayBuffer())
@@ -94,10 +116,11 @@ export function downloadLineObsMediaObject(
 ): Promise<Buffer> {
   const oid = options.preview ? `${options.oid}__ud-preview` : options.oid
   const requestPath = `/r/talk/${options.sid}/${oid}`
+  const identity = resolveClientIdentity(client)
   const headers = {
-    'User-Agent': LINE_APP_CONFIG.userAgent,
+    'User-Agent': identity.userAgent,
     'X-Line-Access': client.authToken,
-    'X-Line-Application': LINE_APP_CONFIG.lineApp,
+    'X-Line-Application': identity.lineApp,
     'X-Talk-Meta': buildTalkMeta(options.messageId),
     accept: 'application/x-thrift',
     'accept-encoding': 'gzip',
@@ -157,6 +180,8 @@ export function downloadLineObsMediaObject(
  * @param options.mid - Authenticated self MID (sent as X-Line-Mid).
  * @param options.accessToken - Encrypted access token (acquireEncryptedAccessToken, `\x1e`-split index 1); the gateway rejects the plain session JWT.
  * @param options.params - Extra fields merged into the X-Obs-Params header.
+ * @param options.lineApp - Session client line application identity.
+ * @param options.userAgent - Session client user agent identity.
  * @returns The server-assigned object id and content hash.
  */
 export async function uploadLineObsMediaObject(options: {
@@ -166,6 +191,8 @@ export async function uploadLineObsMediaObject(options: {
   mid: string
   accessToken: string
   params?: Record<string, unknown>
+  lineApp?: string
+  userAgent?: string
 }): Promise<{ oid: string; hash: string | null }> {
   // Uploads POST to the LINE gateway (OBS_UPLOAD_HOST) at /oa/r/talk/{sid}/{oid}
   // — a different host AND route than downloads (obs.line-apps.com /r/talk/...).
@@ -187,9 +214,9 @@ export async function uploadLineObsMediaObject(options: {
     ...(options.params ?? {}),
   }
   const headers = {
-    'User-Agent': LINE_APP_CONFIG.userAgent,
+    'User-Agent': options.userAgent || LINE_APP_CONFIG.userAgent,
     'X-Line-Access': options.accessToken,
-    'X-Line-Application': LINE_APP_CONFIG.lineApp,
+    'X-Line-Application': options.lineApp || LINE_APP_CONFIG.lineApp,
     'X-Line-Mid': options.mid,
     'X-Obs-Params': Buffer.from(JSON.stringify(obsParams)).toString('base64'),
     'Content-Type': 'application/octet-stream',

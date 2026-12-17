@@ -304,7 +304,10 @@ export class LineClient extends EventEmitter {
 
   async sendBinary(path: string, method: string, args: ThriftFieldTuple[]) {
     const body = encodeBinaryCallMessage(method, this.seq++, args as any)
-    const response = await postBinary(this.host, path, body, this.authToken)
+    const response = await postBinary(this.host, path, body, this.authToken, {
+      lineApp: this.lineApp,
+      userAgent: this.userAgent,
+    })
     if (response.nextToken) {
       this.authToken = response.nextToken
       this.emit('tokenRotated', response.nextToken)

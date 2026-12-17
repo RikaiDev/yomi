@@ -229,6 +229,7 @@ export const postBinary = (
   path: string,
   body: Buffer,
   token: string,
+  identity: { lineApp?: string; userAgent?: string } = {},
 ): Promise<{ body: Buffer; nextToken?: string; statusCode?: number }> => {
   return new Promise((resolve, reject) => {
     const request = https.request(
@@ -237,9 +238,9 @@ export const postBinary = (
           accept: 'application/x-thrift',
           'Content-Length': body.length,
           'Content-Type': 'application/x-thrift',
-          'User-Agent': LINE_APP_CONFIG.userAgent,
+          'User-Agent': identity.userAgent || LINE_APP_CONFIG.userAgent,
           'X-Line-Access': token,
-          'X-Line-Application': LINE_APP_CONFIG.lineApp,
+          'X-Line-Application': identity.lineApp || LINE_APP_CONFIG.lineApp,
           'x-lal': 'ja_JP',
           'x-lpv': '1',
         },
@@ -309,6 +310,7 @@ export async function fetchMessagesByIds(
       '/S3',
       body,
       runtime.authToken,
+      { lineApp: runtime.lineApp, userAgent: runtime.userAgent },
     )
     if (response.nextToken) {
       runtime.authToken = response.nextToken

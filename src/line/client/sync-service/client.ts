@@ -312,6 +312,7 @@ export function createSyncClient(runtime) {
         data,
         { 'X-Line-Access': runtime.authToken },
         10000,
+        { lineApp: runtime.lineApp, userAgent: runtime.userAgent },
       )
       if (result.error === 'timeout') {
         return []
@@ -337,6 +338,7 @@ export function createSyncClient(runtime) {
         data,
         { 'X-Line-Access': runtime.authToken },
         timeoutMs + 5000,
+        { lineApp: runtime.lineApp, userAgent: runtime.userAgent },
       )
       if (result.error === 'timeout') {
         return []
