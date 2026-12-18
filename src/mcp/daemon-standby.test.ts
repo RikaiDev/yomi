@@ -14,7 +14,12 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { YOMI_VERSION } from '../version.js'
-import { type DaemonInfo, daemonInfoPath, daemonLockPath } from './daemon.js'
+import {
+  DaemonAlreadyRunningError,
+  type DaemonInfo,
+  daemonInfoPath,
+  daemonLockPath,
+} from './daemon.js'
 import { startForegroundDaemon, waitForDaemonExit } from './daemon-standby.js'
 
 // Hermetic data dir: the real-start test below writes daemon.json and the
@@ -206,6 +211,67 @@ describe('startForegroundDaemon', () => {
     )
     expect(result.started).toBe(false)
     expect(result.reason).toBe('standby-timeout')
+  })
+
+  test('a racing second start on a held lock exits cleanly in one-shot mode instead of throwing', async () => {
+    const result = await startForegroundDaemon(
+      { port: 0, quiet: true, watchdog: false, takeover: false },
+      {
+        isRunning: async () => null,
+        waitForExit: async () => {
+          throw new Error('must not wait in one-shot mode')
+        },
+        start: async () => {
+          throw new DaemonAlreadyRunningError(process.pid)
+        },
+      },
+    )
+    expect(result.started).toBe(false)
+    expect(result.reason).toBe('already-running')
+  })
+
+  test('a racing second start on a held lock stands by then retries instead of failing', async () => {
+    let startCalls = 0
+    let waitCalls = 0
+    const result = await startForegroundDaemon(
+      { port: 0, quiet: true, watchdog: false },
+      {
+        isRunning: async () => null,
+        waitForExit: async () => {
+          waitCalls++
+          return true
+        },
+        start: async () => {
+          startCalls++
+          if (startCalls === 1) {
+            throw new DaemonAlreadyRunningError(process.pid)
+          }
+          return {
+            server: null as never,
+            port: 3333,
+            info: runningDaemon(6262),
+          }
+        },
+      },
+    )
+    expect(result.started).toBe(true)
+    expect(result.info?.pid).toBe(6262)
+    expect(waitCalls).toBe(1)
+    expect(startCalls).toBe(2)
+  })
+
+  test('a generic already-running error is handled the same way, not surfaced', async () => {
+    const result = await startForegroundDaemon(
+      { port: 0, quiet: true, watchdog: false, takeover: false },
+      {
+        isRunning: async () => null,
+        start: async () => {
+          throw new Error('Yomi daemon is already running (pid 123).')
+        },
+      },
+    )
+    expect(result.started).toBe(false)
+    expect(result.reason).toBe('already-running')
   })
 
   test('a real foreground start serves /health on an ephemeral port', async () => {

@@ -29,6 +29,7 @@ import {
   createConnection,
   createServer as createNetServer,
   type Server as NetServer,
+  type Socket,
 } from 'node:net'
 import { dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
@@ -117,6 +118,41 @@ export function daemonLockPath(): string {
 export interface DaemonLock {
   fd: number
   pid: number
+}
+
+/** Thrown by `startDaemonServer` when another live daemon owns the lock. */
+export class DaemonAlreadyRunningError extends Error {
+  readonly holderPid: number | null
+
+  constructor(holderPid: number | null) {
+    const holder = holderPid ? ` (pid ${holderPid})` : ''
+    super(
+      `Yomi daemon is already running${holder}. Clients proxy to it ` +
+        'automatically, or stop it first with `yomi daemon stop`.',
+    )
+    this.name = 'DaemonAlreadyRunningError'
+    this.holderPid = holderPid
+  }
+}
+
+/**
+ * Pid of the live process holding `daemon.lock`, or null when the lock is
+ * absent or stale. Used by the supervisor standby to wait out a racing start
+ * instead of failing on an "already running" lock.
+ */
+export function readDaemonLockPid(): number | null {
+  try {
+    const parsed = parseInt(readFileSync(daemonLockPath(), 'utf8').trim(), 10)
+    if (!Number.isFinite(parsed) || parsed <= 0) return null
+    try {
+      process.kill(parsed, 0)
+      return parsed
+    } catch {
+      return null
+    }
+  } catch {
+    return null
+  }
 }
 
 export type DaemonLockResult =
@@ -554,11 +590,7 @@ export async function startDaemonServer(
   // pre-check missed.
   const lock = acquireDaemonLock()
   if (!lock.locked) {
-    const holder = lock.holderPid ? ` (pid ${lock.holderPid})` : ''
-    throw new Error(
-      `Yomi daemon is already running${holder}. Clients proxy to it ` +
-        'automatically, or stop it first with `yomi daemon stop`.',
-    )
+    throw new DaemonAlreadyRunningError(lock.holderPid)
   }
 
   try {
@@ -704,7 +736,10 @@ async function startDaemonServerLocked(
     mkdirSync(dirname(socketPath), { recursive: true })
     rmSync(socketPath)
   } catch {}
+  const activeSockets = new Set<Socket>()
   const socketServer: NetServer = createNetServer((socket) => {
+    activeSockets.add(socket)
+    socket.once('close', () => activeSockets.delete(socket))
     serveStdio(buildServer, {
       legacy: 'serve',
       transport: new StdioServerTransport(socket, socket),
@@ -750,7 +785,14 @@ async function startDaemonServerLocked(
     log.warn('daemon.info_write_failed', { error: err?.message ?? String(err) })
   }
 
+  let cleaned = false
   const cleanup = () => {
+    if (cleaned) return
+    cleaned = true
+    process.off('SIGTERM', cleanup)
+    process.off('SIGINT', cleanup)
+    process.off('exit', cleanup)
+    server.off('close', cleanup)
     try {
       rmSync(daemonInfoPath())
     } catch {}
@@ -758,6 +800,12 @@ async function startDaemonServerLocked(
       rmSync(socketPath)
     } catch {}
     releaseDaemonLock(lock)
+    for (const socket of activeSockets) {
+      try {
+        socket.destroy()
+      } catch {}
+    }
+    activeSockets.clear()
     try {
       socketServer.close()
     } catch {}
@@ -769,6 +817,10 @@ async function startDaemonServerLocked(
   process.once('SIGTERM', cleanup)
   process.once('SIGINT', cleanup)
   process.once('exit', cleanup)
+  // Closing the HTTP server also tears down the daemon listener, active
+  // stdio sessions, socket file and lock — otherwise an in-process caller
+  // (tests, embedded use) leaves a live socket server behind after close().
+  server.once('close', cleanup)
 
   if (options.watchdog ?? true) {
     startEventLoopWatchdog()
@@ -936,38 +988,513 @@ export async function ensureDaemonUpToDate(): Promise<DaemonInfo | null> {
   return restarted
 }
 
+/** Options for {@link proxyStdioToDaemon}; injectable for tests. */
+export interface ProxyStdioOptions {
+  stdin?: NodeJS.ReadableStream
+  stdout?: NodeJS.WritableStream
+  /** Resolve the daemon that currently owns the port/socket. */
+  resolveDaemon?: () => Promise<DaemonInfo | null>
+  /** How long to keep retrying a dropped daemon connection (default 30000ms). */
+  reconnectTimeoutMs?: number
+  /** First reconnect delay; doubles up to `reconnectMaxBackoffMs` (100ms). */
+  reconnectBackoffMs?: number
+  /** Backoff ceiling (1000ms). */
+  reconnectMaxBackoffMs?: number
+}
+
+interface PendingRequest {
+  id: unknown
+  key: string
+  raw: string
+  retried: boolean
+  needsSend: boolean
+}
+
+interface HandshakeEntry {
+  kind: 'request' | 'notification'
+  raw: string
+  key: string
+}
+
+interface DaemonConnection {
+  socket: Socket
+  alive: boolean
+  buffer: string
+  /** Waits for a replayed handshake response; false means the socket closed. */
+  handshakeWaiters: Map<string, (ok: boolean) => void>
+  closed: Promise<void>
+  markClosed: () => void
+}
+
+function jsonIdKey(id: unknown): string {
+  return JSON.stringify(id) ?? 'null'
+}
+
+function parseJsonLine(line: string): any | null {
+  try {
+    return JSON.parse(line)
+  } catch {
+    return null
+  }
+}
+
+function isJsonRpcResponse(message: any): boolean {
+  return (
+    !!message &&
+    typeof message === 'object' &&
+    typeof message.method !== 'string' &&
+    message.id !== undefined &&
+    ('result' in message || 'error' in message)
+  )
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
 /**
  * Attach the CLI's stdio bytes to the daemon's Unix socket. The daemon runs a
  * real `serveStdio` per connection, so no JSON, headers, era negotiation, or
  * server-initiated request is reimplemented here — the CLI is just a pipe.
  *
+ * Unlike a raw pipe, this proxy survives a daemon restart or takeover: when
+ * the socket drops it resolves the daemon now serving the port, reconnects
+ * with bounded backoff, replays the client's handshake to the fresh session,
+ * and retries any in-flight request once. The stdio process only exits when
+ * the client closes stdin, and only reports a tool error if no daemon comes
+ * back within the bound.
+ *
  * @param info - Running daemon whose socket should receive this session.
+ * @param options - Injectable streams/deps and reconnect bounds (tests).
  */
-export async function proxyStdioToDaemon(info: DaemonInfo): Promise<void> {
-  const socketPath = info.socketPath ?? daemonSocketPath()
-  const socket = createConnection(socketPath)
-  await new Promise<void>((resolve, reject) => {
-    socket.once('connect', resolve)
-    socket.once('error', reject)
-  })
+export async function proxyStdioToDaemon(
+  info: DaemonInfo,
+  options: ProxyStdioOptions = {},
+): Promise<void> {
+  const stdin = options.stdin ?? process.stdin
+  const stdout = options.stdout ?? process.stdout
+  const resolveDaemon = options.resolveDaemon ?? getRunningDaemon
+  const reconnectTimeoutMs = options.reconnectTimeoutMs ?? 30_000
+  const reconnectBackoffMs = Math.max(1, options.reconnectBackoffMs ?? 100)
+  const reconnectMaxBackoffMs = Math.max(
+    reconnectBackoffMs,
+    options.reconnectMaxBackoffMs ?? 1000,
+  )
 
-  await new Promise<void>((resolve) => {
-    let done = false
-    // Half-close the daemon side when the client stops writing, but keep
-    // draining its replies until the socket really closes — destroying it on
-    // stdin EOF would truncate in-flight tool results.
-    const finishInput = () => socket.end()
-    const finishOutput = () => {
-      if (done) return
-      done = true
-      resolve()
-    }
-    process.stdin.once('end', finishInput)
-    process.stdin.once('close', finishInput)
-    socket.once('end', finishOutput)
-    socket.once('close', finishOutput)
-    socket.once('error', finishOutput)
-    process.stdin.pipe(socket)
-    socket.pipe(process.stdout, { end: false })
+  const pending = new Map<string, PendingRequest>()
+  const handshake: HandshakeEntry[] = []
+  const queuedNotifications: string[] = []
+  let currentConn: DaemonConnection | null = null
+  let socketReady = false
+  let clientEnded = false
+  let maintenanceRunning = false
+  let stdinBuffer = ''
+  let resolveDone: () => void = () => {}
+  const done = new Promise<void>((resolve) => {
+    resolveDone = resolve
   })
+  const finishDone = () => {
+    stdin.off('data', onClientData)
+    stdin.off('end', onClientEnd)
+    stdin.off('close', onClientEnd)
+    stdin.off('error', onClientEnd)
+    resolveDone()
+  }
+
+  const writeStdoutLine = (raw: string) => {
+    try {
+      stdout.write(`${raw}\n`)
+    } catch {}
+  }
+
+  const writeErrorResponse = (id: unknown, message: string) => {
+    writeStdoutLine(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        id,
+        error: { code: -32000, message },
+      }),
+    )
+  }
+
+  const writeConnLine = (conn: DaemonConnection, raw: string): boolean => {
+    if (!conn.alive || conn.socket.destroyed) return false
+    try {
+      conn.socket.write(`${raw}\n`)
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  const handleDaemonLine = (conn: DaemonConnection, raw: string) => {
+    const message = parseJsonLine(raw)
+    if (message && isJsonRpcResponse(message)) {
+      const key = jsonIdKey(message.id)
+      const waiter = conn.handshakeWaiters.get(key)
+      if (waiter) {
+        conn.handshakeWaiters.delete(key)
+        waiter(true)
+        return
+      }
+      pending.delete(key)
+    }
+    writeStdoutLine(raw)
+  }
+
+  const destroyConn = (conn: DaemonConnection) => {
+    conn.markClosed()
+    try {
+      conn.socket.destroy()
+    } catch {}
+  }
+
+  const createConn = (socket: Socket): DaemonConnection => {
+    let resolveClosed: () => void = () => {}
+    const closed = new Promise<void>((resolve) => {
+      resolveClosed = resolve
+    })
+    const conn: DaemonConnection = {
+      socket,
+      alive: true,
+      buffer: '',
+      handshakeWaiters: new Map(),
+      closed,
+      markClosed: () => {},
+    }
+    const markClosed = () => {
+      if (!conn.alive) return
+      conn.alive = false
+      conn.buffer = ''
+      const waiters = [...conn.handshakeWaiters.values()]
+      conn.handshakeWaiters.clear()
+      for (const waiter of waiters) waiter(false)
+      if (currentConn === conn) {
+        currentConn = null
+        socketReady = false
+      }
+      resolveClosed()
+    }
+    conn.markClosed = markClosed
+    socket.on('data', (chunk: Buffer | string) => {
+      if (!conn.alive) return
+      conn.buffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+      while (true) {
+        const index = conn.buffer.indexOf('\n')
+        if (index < 0) break
+        const raw = conn.buffer.slice(0, index).replace(/\r$/, '')
+        conn.buffer = conn.buffer.slice(index + 1)
+        if (!raw.trim()) continue
+        handleDaemonLine(conn, raw)
+      }
+    })
+    const onClosed = () => markClosed()
+    socket.once('error', onClosed)
+    socket.once('close', onClosed)
+    socket.once('end', onClosed)
+    return conn
+  }
+
+  const openSocket = async (socketPath: string): Promise<Socket> => {
+    const socket = createConnection(socketPath)
+    await new Promise<void>((resolve, reject) => {
+      let settled = false
+      const finish = (error?: Error) => {
+        if (settled) return
+        settled = true
+        clearTimeout(timer)
+        socket.off('connect', onConnect)
+        socket.off('error', onError)
+        if (error) {
+          try {
+            socket.destroy()
+          } catch {}
+          reject(error)
+        } else {
+          resolve()
+        }
+      }
+      const onConnect = () => finish()
+      const onError = (error: Error) => finish(error)
+      const timer = setTimeout(
+        () => finish(new Error('Daemon socket connect timed out')),
+        2000,
+      )
+      socket.once('connect', onConnect)
+      socket.once('error', onError)
+    })
+    return socket
+  }
+
+  const replayHandshake = async (conn: DaemonConnection): Promise<void> => {
+    for (const entry of handshake) {
+      if (!conn.alive) {
+        throw new Error('Daemon connection closed during handshake')
+      }
+      if (entry.kind === 'notification') {
+        if (!writeConnLine(conn, entry.raw)) {
+          throw new Error('Daemon socket write failed during handshake')
+        }
+        continue
+      }
+      await new Promise<void>((resolve, reject) => {
+        if (!conn.alive) {
+          reject(new Error('Daemon connection closed during handshake'))
+          return
+        }
+        let settled = false
+        const settle = (ok: boolean) => {
+          if (settled) return
+          settled = true
+          conn.handshakeWaiters.delete(entry.key)
+          if (ok) resolve()
+          else reject(new Error('Daemon connection closed during handshake'))
+        }
+        conn.handshakeWaiters.set(entry.key, settle)
+        if (!writeConnLine(conn, entry.raw)) settle(false)
+      })
+    }
+  }
+
+  const waitForConnection = async (
+    budgetMs: number,
+  ): Promise<DaemonConnection | null> => {
+    const deadline = Date.now() + Math.max(0, budgetMs)
+    let delay = reconnectBackoffMs
+    while (!clientEnded) {
+      let daemon: DaemonInfo | null = null
+      try {
+        daemon = await resolveDaemon()
+      } catch {
+        daemon = null
+      }
+      if (daemon) {
+        const socketPath = daemon.socketPath ?? daemonSocketPath()
+        let conn: DaemonConnection | null = null
+        try {
+          const socket = await openSocket(socketPath)
+          conn = createConn(socket)
+          await replayHandshake(conn)
+          if (clientEnded) {
+            destroyConn(conn)
+            return null
+          }
+          return conn
+        } catch {
+          if (conn) destroyConn(conn)
+        }
+      }
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) return null
+      await sleep(Math.min(delay, remaining))
+      delay = Math.min(delay * 2, reconnectMaxBackoffMs)
+    }
+    return null
+  }
+
+  const failPendingAfterTimeout = () => {
+    const seconds = Math.max(1, Math.round(reconnectTimeoutMs / 1000))
+    const message =
+      `Yomi daemon did not come back within ${seconds}s. ` +
+      'Start it with `yomi daemon start` or let its supervisor recover, then retry.'
+    for (const entry of pending.values()) {
+      writeErrorResponse(entry.id, message)
+    }
+    pending.clear()
+    queuedNotifications.length = 0
+  }
+
+  const markPendingForReconnect = () => {
+    for (const entry of pending.values()) {
+      if (!entry.retried) {
+        entry.retried = true
+        entry.needsSend = true
+      }
+    }
+  }
+
+  const flushOnReady = (conn: DaemonConnection) => {
+    for (const [key, entry] of [...pending]) {
+      if (!conn.alive) return
+      if (entry.needsSend) {
+        if (!writeConnLine(conn, entry.raw)) continue
+        entry.needsSend = false
+      } else if (entry.retried) {
+        pending.delete(key)
+        writeErrorResponse(
+          entry.id,
+          'Yomi daemon connection was lost again while the call was in flight.',
+        )
+      }
+    }
+    if (!conn.alive) return
+    for (const raw of queuedNotifications.splice(0)) {
+      writeConnLine(conn, raw)
+    }
+  }
+
+  const runSession = async (initial: DaemonConnection | null) => {
+    let conn = initial
+    if (!conn) {
+      conn = await waitForConnection(reconnectTimeoutMs)
+      if (!conn) {
+        if (!clientEnded) failPendingAfterTimeout()
+        return
+      }
+    }
+    if (clientEnded) {
+      destroyConn(conn)
+      return
+    }
+    currentConn = conn
+    socketReady = true
+    flushOnReady(conn)
+
+    while (!clientEnded) {
+      await conn.closed
+      if (currentConn === conn) {
+        currentConn = null
+        socketReady = false
+      }
+      if (clientEnded) {
+        finishDone()
+        return
+      }
+      log.warn('daemon.disconnected', { reconnecting: true })
+      markPendingForReconnect()
+      const next = await waitForConnection(reconnectTimeoutMs)
+      if (!next) {
+        if (!clientEnded) {
+          log.warn('daemon.reconnect_failed', {})
+          failPendingAfterTimeout()
+        }
+        return
+      }
+      if (clientEnded) {
+        destroyConn(next)
+        finishDone()
+        return
+      }
+      conn = next
+      currentConn = conn
+      socketReady = true
+      log.info('daemon.reconnected', {})
+      flushOnReady(conn)
+    }
+  }
+
+  const startMaintenance = (initial?: DaemonConnection) => {
+    if (maintenanceRunning) return
+    maintenanceRunning = true
+    void runSession(initial ?? null)
+      .catch((error: any) =>
+        log.warn('daemon.proxy_loop_error', {
+          error: error?.message ?? String(error),
+        }),
+      )
+      .finally(() => {
+        maintenanceRunning = false
+        if (!clientEnded && !socketReady && pending.size > 0) {
+          startMaintenance()
+        }
+      })
+  }
+
+  const ensureConnection = () => {
+    if (clientEnded || maintenanceRunning || socketReady) return
+    startMaintenance()
+  }
+
+  function onClientData(chunk: Buffer | string) {
+    stdinBuffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+    while (true) {
+      const index = stdinBuffer.indexOf('\n')
+      if (index < 0) break
+      const raw = stdinBuffer.slice(0, index).replace(/\r$/, '')
+      stdinBuffer = stdinBuffer.slice(index + 1)
+      if (!raw.trim()) continue
+      handleClientLine(raw)
+    }
+  }
+
+  function onClientEnd() {
+    if (clientEnded) return
+    clientEnded = true
+    stdin.off('data', onClientData)
+    stdin.off('end', onClientEnd)
+    stdin.off('close', onClientEnd)
+    stdin.off('error', onClientEnd)
+    if (currentConn?.alive) {
+      // Half-close the daemon side when the client stops writing, but keep
+      // draining its replies until the socket really closes — destroying it
+      // on stdin EOF would truncate in-flight tool results.
+      try {
+        currentConn.socket.end()
+      } catch {}
+    } else {
+      finishDone()
+    }
+  }
+
+  const handleClientLine = (raw: string) => {
+    const message = parseJsonLine(raw)
+    if (
+      message &&
+      typeof message === 'object' &&
+      typeof message.method === 'string'
+    ) {
+      const isRequest = message.id !== undefined && message.id !== null
+      if (isRequest) {
+        const key = jsonIdKey(message.id)
+        const entry: PendingRequest = {
+          id: message.id,
+          key,
+          raw,
+          retried: false,
+          needsSend: true,
+        }
+        pending.set(key, entry)
+        if (
+          message.method === 'initialize' ||
+          message.method === 'server/discover'
+        ) {
+          handshake.push({ kind: 'request', raw, key })
+        }
+        if (socketReady && currentConn?.alive) {
+          if (writeConnLine(currentConn, raw)) {
+            entry.needsSend = false
+          }
+        }
+      } else {
+        if (message.method === 'notifications/initialized') {
+          handshake.push({ kind: 'notification', raw, key: '' })
+        }
+        if (
+          !(
+            socketReady &&
+            currentConn?.alive &&
+            writeConnLine(currentConn, raw)
+          )
+        ) {
+          queuedNotifications.push(raw)
+        }
+      }
+    } else if (
+      !(socketReady && currentConn?.alive && writeConnLine(currentConn, raw))
+    ) {
+      queuedNotifications.push(raw)
+    }
+    ensureConnection()
+  }
+
+  const socketPath = info.socketPath ?? daemonSocketPath()
+  const socket = await openSocket(socketPath)
+  const initialConn = createConn(socket)
+
+  stdin.on('data', onClientData)
+  stdin.on('end', onClientEnd)
+  stdin.on('close', onClientEnd)
+  stdin.on('error', onClientEnd)
+  startMaintenance(initialConn)
+  await done
 }

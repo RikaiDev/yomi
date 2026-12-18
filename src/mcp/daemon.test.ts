@@ -12,9 +12,14 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { createConnection, type Socket } from 'node:net'
+import {
+  createConnection,
+  createServer as createNetServer,
+  type Socket,
+} from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { PassThrough } from 'node:stream'
 import {
   Client,
   type JSONRPCMessage,
@@ -30,6 +35,7 @@ import {
   daemonSocketPath,
   ensureDaemonResponsive,
   isDaemonHealthy,
+  proxyStdioToDaemon,
   readDaemonInfo,
   releaseDaemonLock,
   startDaemonServer,
@@ -561,5 +567,266 @@ describe('ensureDaemonResponsive', () => {
       start: async () => null,
     })
     expect(result).toBeNull()
+  })
+})
+
+describe('stdio proxy reconnects across daemon restart', () => {
+  const startFakeDaemon = async (socketPath: string) => {
+    const seen: any[] = []
+    const sockets = new Set<Socket>()
+    let dropNextToolsList = false
+    let onDropped: (() => void) | null = null
+    const server = createNetServer((socket) => {
+      sockets.add(socket)
+      socket.once('close', () => sockets.delete(socket))
+      let buffer = ''
+      socket.on('data', (chunk) => {
+        buffer += chunk.toString('utf8')
+        while (true) {
+          const index = buffer.indexOf('\n')
+          if (index < 0) break
+          const line = buffer.slice(0, index).trim()
+          buffer = buffer.slice(index + 1)
+          if (!line) continue
+          const message = JSON.parse(line)
+          seen.push(message)
+          if (message.id === undefined || message.id === null) continue
+          if (message.method === 'initialize') {
+            socket.write(
+              `${JSON.stringify({
+                jsonrpc: '2.0',
+                id: message.id,
+                result: {
+                  protocolVersion: '2025-06-18',
+                  capabilities: {},
+                  serverInfo: { name: 'yomi', version: YOMI_VERSION },
+                },
+              })}\n`,
+            )
+            continue
+          }
+          if (message.method === 'tools/list') {
+            if (dropNextToolsList) {
+              dropNextToolsList = false
+              onDropped?.()
+              onDropped = null
+              socket.destroy()
+              continue
+            }
+            socket.write(
+              `${JSON.stringify({
+                jsonrpc: '2.0',
+                id: message.id,
+                result: { tools: [{ name: 'search_contact' }] },
+              })}\n`,
+            )
+          }
+        }
+      })
+    })
+    try {
+      rmSync(socketPath)
+    } catch {}
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(socketPath, () => resolve())
+    })
+    return {
+      server,
+      seen,
+      dropNext: () =>
+        new Promise<void>((resolve) => {
+          dropNextToolsList = true
+          onDropped = resolve
+        }),
+      close: async () => {
+        for (const socket of sockets) socket.destroy()
+        await new Promise<void>((resolve) => server.close(() => resolve()))
+      },
+    }
+  }
+
+  test('a dropped daemon connection reconnects, replays the handshake, and retries the in-flight call once', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yomi-proxy-test-'))
+    const socketPath = join(dir, 'daemon.sock')
+    const first = await startFakeDaemon(socketPath)
+    const firstInfo: DaemonInfo = {
+      pid: process.pid,
+      port: 3333,
+      host: '127.0.0.1',
+      startedAt: '',
+      version: YOMI_VERSION,
+      socketPath,
+    }
+    let currentInfo: DaemonInfo | null = firstInfo
+
+    const input = new PassThrough()
+    const output = new PassThrough()
+    const responses = new Map<string, any>()
+    const waiters = new Map<string, (message: any) => void>()
+    let outBuffer = ''
+    output.on('data', (chunk: Buffer | string) => {
+      outBuffer += typeof chunk === 'string' ? chunk : chunk.toString('utf8')
+      while (true) {
+        const index = outBuffer.indexOf('\n')
+        if (index < 0) break
+        const line = outBuffer.slice(0, index).trim()
+        outBuffer = outBuffer.slice(index + 1)
+        if (!line) continue
+        const message = JSON.parse(line)
+        const key = JSON.stringify(message.id)
+        responses.set(key, message)
+        const waiter = waiters.get(key)
+        if (waiter) {
+          waiters.delete(key)
+          waiter(message)
+        }
+      }
+    })
+    const waitForResponse = (id: number, timeoutMs = 4000) => {
+      const key = JSON.stringify(id)
+      const existing = responses.get(key)
+      if (existing) return Promise.resolve(existing)
+      return new Promise<any>((resolve, reject) => {
+        const timer = setTimeout(() => {
+          waiters.delete(key)
+          reject(new Error(`timed out waiting for response ${id}`))
+        }, timeoutMs)
+        waiters.set(key, (message) => {
+          clearTimeout(timer)
+          resolve(message)
+        })
+      })
+    }
+    const send = (message: Record<string, unknown>) => {
+      input.write(`${JSON.stringify(message)}\n`)
+    }
+
+    let proxyDone = false
+    const proxy = proxyStdioToDaemon(firstInfo, {
+      stdin: input,
+      stdout: output,
+      resolveDaemon: async () => currentInfo,
+      reconnectTimeoutMs: 4000,
+      reconnectBackoffMs: 20,
+      reconnectMaxBackoffMs: 100,
+    }).then(() => {
+      proxyDone = true
+    })
+    let second: Awaited<ReturnType<typeof startFakeDaemon>> | null = null
+    try {
+      send({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2025-06-18',
+          capabilities: {},
+          clientInfo: { name: 'yomi-proxy-test', version: '0' },
+        },
+      })
+      expect((await waitForResponse(1)).result?.serverInfo?.name).toBe('yomi')
+      send({ jsonrpc: '2.0', method: 'notifications/initialized' })
+      send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
+      expect(
+        (await waitForResponse(2)).result.tools.map((tool: any) => tool.name),
+      ).toContain('search_contact')
+
+      // The in-flight call is sent to the old daemon, which drops the
+      // connection without answering. A new daemon takes over the socket.
+      const dropped = first.dropNext()
+      send({ jsonrpc: '2.0', id: 3, method: 'tools/list', params: {} })
+      await dropped
+      currentInfo = null
+      await first.close()
+      second = await startFakeDaemon(socketPath)
+      currentInfo = { ...firstInfo, pid: process.pid + 1 }
+      const retried = await waitForResponse(3)
+      expect(retried.result.tools.map((tool: any) => tool.name)).toContain(
+        'search_contact',
+      )
+      // The fresh session saw the handshake replayed before the retried call.
+      expect(second.seen.map((m) => m.method)).toEqual([
+        'initialize',
+        'notifications/initialized',
+        'tools/list',
+      ])
+      expect(proxyDone).toBe(false)
+
+      // The next call after reconnect is forwarded normally.
+      send({ jsonrpc: '2.0', id: 4, method: 'tools/list', params: {} })
+      expect(
+        (await waitForResponse(4)).result.tools.map((tool: any) => tool.name),
+      ).toContain('search_contact')
+    } finally {
+      input.end()
+      await Promise.race([
+        proxy,
+        new Promise((resolve) => setTimeout(resolve, 2000)),
+      ])
+      await second?.close()
+      await first.close().catch(() => {})
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('stdio proxy reports an error only when no daemon returns in the bound', () => {
+  test('an in-flight call errors after the reconnect bound when no daemon comes back', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yomi-proxy-timeout-'))
+    const socketPath = join(dir, 'daemon.sock')
+    const server = createNetServer((socket) => {
+      socket.once('data', () => socket.destroy())
+    })
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(socketPath, () => resolve())
+    })
+    const info: DaemonInfo = {
+      pid: process.pid,
+      port: 3333,
+      host: '127.0.0.1',
+      startedAt: '',
+      version: YOMI_VERSION,
+      socketPath,
+    }
+    const input = new PassThrough()
+    const output = new PassThrough()
+    const lines: any[] = []
+    output.on('data', (chunk: Buffer | string) => {
+      for (const line of chunk.toString('utf8').split('\n').filter(Boolean)) {
+        lines.push(JSON.parse(line))
+      }
+    })
+    let proxyDone = false
+    const proxy = proxyStdioToDaemon(info, {
+      stdin: input,
+      stdout: output,
+      resolveDaemon: async () => null,
+      reconnectTimeoutMs: 120,
+      reconnectBackoffMs: 10,
+      reconnectMaxBackoffMs: 20,
+    }).then(() => {
+      proxyDone = true
+    })
+    try {
+      input.write(
+        `${JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/list', params: {} })}\n`,
+      )
+      for (let i = 0; i < 100 && lines.length === 0; i++) {
+        await new Promise((r) => setTimeout(r, 10))
+      }
+      expect(lines[0]?.id).toBe(7)
+      expect(lines[0]?.error?.message).toContain('did not come back')
+      expect(proxyDone).toBe(false)
+    } finally {
+      input.end()
+      await Promise.race([
+        proxy,
+        new Promise((resolve) => setTimeout(resolve, 1000)),
+      ])
+      await new Promise<void>((resolve) => server.close(() => resolve()))
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

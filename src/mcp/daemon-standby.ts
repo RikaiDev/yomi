@@ -21,8 +21,11 @@ import type { Server as HttpServer } from 'node:http'
 import { createCliLogger } from '../util/log.js'
 import {
   type DaemonInfo,
+  DEFAULT_DAEMON_HOST,
+  DEFAULT_DAEMON_PORT,
   getRunningDaemon,
   isDaemonHealthy,
+  readDaemonLockPid,
   type StartDaemonOptions,
   startDaemonServer,
   stopDaemon,
@@ -115,6 +118,16 @@ export interface ForegroundDaemonDeps {
   ) => Promise<{ server: HttpServer; port: number; info: DaemonInfo }>
 }
 
+function isAlreadyRunningError(
+  error: unknown,
+): error is Error & { holderPid?: number | null } {
+  return (
+    error instanceof Error &&
+    (error.name === 'DaemonAlreadyRunningError' ||
+      /already running/i.test(error.message))
+  )
+}
+
 /**
  * Run the daemon in the foreground as a supervisor.
  *
@@ -133,24 +146,83 @@ export async function startForegroundDaemon(
   const isRunning = deps.isRunning ?? getRunningDaemon
   const waitForExit = deps.waitForExit ?? waitForDaemonExit
   const start = deps.start ?? startDaemonServer
-  const existing = await isRunning()
-  if (existing && options.takeover === false) {
-    log.info('daemon.already_running', {
-      pid: existing.pid,
-      port: existing.port,
-    })
-    return { started: false, reason: 'already-running', info: existing }
-  }
-  if (existing) {
-    log.info('daemon.standby_waiting', {
-      pid: existing.pid,
-      port: existing.port,
-    })
-    const exited = await waitForExit()
-    if (!exited) {
-      return { started: false, reason: 'standby-timeout' }
+  const takeover = options.takeover !== false
+  const port = options.port ?? DEFAULT_DAEMON_PORT
+  let skipPrecheck = false
+  while (true) {
+    if (!skipPrecheck) {
+      const existing = await isRunning()
+      if (existing && !takeover) {
+        log.info('daemon.already_running', {
+          pid: existing.pid,
+          port: existing.port,
+        })
+        return { started: false, reason: 'already-running', info: existing }
+      }
+      if (existing) {
+        log.info('daemon.standby_waiting', {
+          pid: existing.pid,
+          port: existing.port,
+        })
+        const exited = await waitForExit()
+        if (!exited) {
+          return { started: false, reason: 'standby-timeout' }
+        }
+        skipPrecheck = true
+        continue
+      }
+    }
+    skipPrecheck = false
+    try {
+      const { info, server } = await start(options)
+      return { started: true, info, server }
+    } catch (error) {
+      if (!isAlreadyRunningError(error)) throw error
+      const holderPid = error.holderPid ?? readDaemonLockPid()
+      if (!takeover || !holderPid) {
+        log.info('daemon.already_running', {
+          pid: holderPid ?? 0,
+          port,
+        })
+        const live = await isRunning()
+        return {
+          started: false,
+          reason: 'already-running',
+          ...(live ? { info: live } : {}),
+        }
+      }
+      // A racing start holds the lock but daemon.json is not visible yet
+      // (or just disappeared). Stand by quietly like any other foreign
+      // daemon instead of throwing "already running" — under launchd an
+      // uncaught throw is exit 1, which loops KeepAlive forever. Wait for
+      // the lock holder to release the lock (or for the daemon to become
+      // visible so the top of the loop can wait for its exit). Never kill
+      // the racing starter during this wait.
+      log.info('daemon.standby_waiting', {
+        pid: holderPid,
+        port,
+      })
+      const exited = await waitForExit({
+        isRunning: async () => {
+          const live = await isRunning()
+          if (live) return live
+          const holder = readDaemonLockPid()
+          if (!holder) return null
+          return {
+            pid: holder,
+            port,
+            host: DEFAULT_DAEMON_HOST,
+            startedAt: '',
+            version: '',
+          }
+        },
+        isHealthy: async () => true,
+        stop: async () => ({ stopped: false }),
+      })
+      if (!exited) {
+        return { started: false, reason: 'standby-timeout' }
+      }
+      skipPrecheck = true
     }
   }
-  const { info, server } = await start(options)
-  return { started: true, info, server }
 }
