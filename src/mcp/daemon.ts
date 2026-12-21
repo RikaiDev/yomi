@@ -42,7 +42,7 @@ import {
 import { LineProtocolService } from '../line/core/service.js'
 import { startCapture } from '../search/capture.js'
 import { getDefaultEmbedder } from '../search/default-embedder.js'
-import { openDaemonStderr } from '../util/daemon-log.js'
+import { openDaemonStderr, startDaemonLogGuard } from '../util/daemon-log.js'
 import { yomiDataPath } from '../util/data-dir.js'
 import { createCliLogger } from '../util/log.js'
 import { checkForUpdate, compareVersions } from '../util/update-check.js'
@@ -785,10 +785,16 @@ async function startDaemonServerLocked(
     log.warn('daemon.info_write_failed', { error: err?.message ?? String(err) })
   }
 
+  // A launchd/systemd supervisor opens daemon.log itself (StandardErrorPath)
+  // and passes it as fd 2, so openDaemonStderr never sees that open. Enforce
+  // the same cap from inside the daemon for its whole lifetime.
+  const logGuard = startDaemonLogGuard()
+
   let cleaned = false
   const cleanup = () => {
     if (cleaned) return
     cleaned = true
+    logGuard.stop()
     process.off('SIGTERM', cleanup)
     process.off('SIGINT', cleanup)
     process.off('exit', cleanup)
@@ -908,26 +914,38 @@ export async function startDaemonInBackground(
   if (!entry) {
     return null
   }
-  const child = spawn(
-    process.execPath,
-    [
-      entry,
-      'daemon',
-      'start',
-      '--foreground',
-      // One-shot semantics: this child exists to serve one start. A takeover
-      // standby here would linger for every racing client connect.
-      '--no-takeover',
-      ...(port ? ['--port', String(port)] : []),
-    ],
-    {
-      detached: true,
-      // stderr must survive: the daemon's own logs (including the ones that
-      // explain a wedge) were previously discarded with 'ignore'.
-      stdio: ['ignore', 'ignore', openDaemonStderr()],
-      env: process.env,
-    },
-  )
+  const stderrFd = openDaemonStderr()
+  let child: ReturnType<typeof spawn>
+  try {
+    child = spawn(
+      process.execPath,
+      [
+        entry,
+        'daemon',
+        'start',
+        '--foreground',
+        // One-shot semantics: this child exists to serve one start. A takeover
+        // standby here would linger for every racing client connect.
+        '--no-takeover',
+        ...(port ? ['--port', String(port)] : []),
+      ],
+      {
+        detached: true,
+        // stderr must survive: the daemon's own logs (including the ones that
+        // explain a wedge) were previously discarded with 'ignore'.
+        stdio: ['ignore', 'ignore', stderrFd],
+        env: process.env,
+      },
+    )
+  } finally {
+    // The child has its own copy of the fd; the long-lived stdio proxy must
+    // not keep daemon.log open or the rotated inode can never be reclaimed.
+    if (typeof stderrFd === 'number') {
+      try {
+        closeSync(stderrFd)
+      } catch {}
+    }
+  }
   child.unref()
 
   let running: DaemonInfo | null = null

@@ -407,6 +407,10 @@ supervised start never quietly exits when a daemon is already running: it
 stands by, and takes over the port the moment that daemon exits, so the
 supervisor keeps the daemon available instead of losing track of it.
 
+The daemon also caps its own stderr log at 5 MiB while it runs (keeping one
+previous generation as `daemon.log.1`), so a supervisor that opens
+`daemon.log` through `StandardErrorPath` does not let it grow without bound.
+
 ---
 ## Development
 

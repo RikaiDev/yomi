@@ -10,7 +10,7 @@
  *   yomi version        Print version
  */
 
-import { existsSync } from 'node:fs';
+import { closeSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 // Yomi runs from the compiled `dist/` build and only from `dist/`.
@@ -537,26 +537,32 @@ switch (cmd) {
       }
 
       const { spawn } = await import('node:child_process');
-      const child = spawn(
-        process.execPath,
-        [
-          process.argv[1],
-          'daemon',
-          'start',
-          '--foreground',
-          // One-shot: a detached auto-start child must serve once, not linger
-          // as a second standby supervisor for every racing client connect.
-          '--no-takeover',
-          ...(port ? ['--port', String(port)] : []),
-        ],
-        {
-          detached: true,
-          // Keep the daemon's own logs: 'ignore' discarded the evidence every
-          // time the daemon wedged.
-          stdio: ['ignore', 'ignore', openDaemonStderr()],
-          env: process.env,
-        },
-      );
+      const stderrFd = openDaemonStderr();
+      let child;
+      try {
+        child = spawn(
+          process.execPath,
+          [
+            process.argv[1],
+            'daemon',
+            'start',
+            '--foreground',
+            // One-shot: a detached auto-start child must serve once, not linger
+            // as a second standby supervisor for every racing client connect.
+            '--no-takeover',
+            ...(port ? ['--port', String(port)] : []),
+          ],
+          {
+            detached: true,
+            // Keep the daemon's own logs: 'ignore' discarded the evidence every
+            // time the daemon wedged.
+            stdio: ['ignore', 'ignore', stderrFd],
+            env: process.env,
+          },
+        );
+      } finally {
+        if (typeof stderrFd === 'number') closeSync(stderrFd);
+      }
       child.unref();
 
       let running = null;
@@ -579,11 +585,17 @@ switch (cmd) {
       await stopDaemon();
       await new Promise((r) => setTimeout(r, 500));
       const { spawn } = await import('node:child_process');
-      const child = spawn(process.execPath, [process.argv[1], 'daemon', 'start', '--foreground', '--no-takeover'], {
-        detached: true,
-        stdio: ['ignore', 'ignore', openDaemonStderr()],
-        env: process.env,
-      });
+      const stderrFd = openDaemonStderr();
+      let child;
+      try {
+        child = spawn(process.execPath, [process.argv[1], 'daemon', 'start', '--foreground', '--no-takeover'], {
+          detached: true,
+          stdio: ['ignore', 'ignore', stderrFd],
+          env: process.env,
+        });
+      } finally {
+        if (typeof stderrFd === 'number') closeSync(stderrFd);
+      }
       child.unref();
       let running = null;
       for (let i = 0; i < 100; i++) {
