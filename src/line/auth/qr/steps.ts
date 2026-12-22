@@ -25,6 +25,7 @@ import {
   structField,
 } from '../../core/thrift/index.js'
 import type { ThriftFieldTuple } from '../../core/thrift/types.js'
+import { formatLoginTrace, printLoginTrace } from '../login-trace.js'
 
 /** Default long-poll hops when the server does not specify them. */
 export const QR_POLL_MAX_COUNT = 12
@@ -67,25 +68,18 @@ function replyError(result: any): { code: number; message: string } | null {
 }
 
 /**
- * Step-level wire dump: one timestamped line per protocol call. The QR flow
- * can fail in the session's server-side state, so every call's raw reply and
- * its time are needed to see the exact ordering of poll hops, PIN creation,
- * and the final exchange.
+ * Step-level trace: the ordering of poll hops, PIN creation and the final
+ * exchange, without reply content (see ../login-trace.ts). Also kept in the
+ * data dir, because a CLI login run in the user's own terminal cannot be
+ * pasted back reliably.
  */
 function dbg(label: string, result: unknown, statusCode?: unknown): void {
-  const now = new Date()
-  const line =
-    `[${now.toISOString()}] ${label} status=${statusCode ?? '-'} ` +
-    `raw=${JSON.stringify(result)}`
-  console.error(
-    `[QR-DEBUG] ${label} t=${now.toISOString().slice(11, 23)} ` +
-      `status=${statusCode ?? '-'} raw=${JSON.stringify(result)}`,
-  )
-  // The trace must survive the process: a CLI login run in the user's own
-  // terminal cannot be pasted back reliably, so every wire record also lands
-  // in the data dir where support tooling can read it.
+  const line = formatLoginTrace(label, result, statusCode)
+  printLoginTrace('QR', line)
   try {
-    appendFileSync(yomiDataPath('qr-login-debug.log'), `${line}\n`)
+    appendFileSync(yomiDataPath('qr-login-debug.log'), `${line}\n`, {
+      mode: 0o600,
+    })
   } catch {
     // Logging must never break the login flow.
   }
@@ -128,10 +122,7 @@ export async function createQrCodeForSecureQr(
   const fields: ThriftFieldTuple[] = [structField(1, [stringField(1, sqr)])]
   const data = encodeCallMessage('createQrCodeForSecure', ctx.seq++, fields)
   const result = await ctx.sendQr(data)
-  console.error(
-    '[QR-DEBUG] createQrCodeForSecure raw:',
-    JSON.stringify(result, (_k, v) => (typeof v === 'bigint' ? String(v) : v)),
-  )
+  dbg('createQrCodeForSecure', result, (result as any).statusCode)
   const err = replyError(result)
   if (err) {
     throw new Error(
@@ -283,10 +274,7 @@ export async function qrCodeLoginV2ForSecureQr(
   ]
   const data = encodeCallMessage('qrCodeLoginV2ForSecure', ctx.seq++, fields)
   const result = await ctx.sendQr(data)
-  console.error(
-    '[QR-DEBUG] qrCodeLoginV2ForSecure raw:',
-    JSON.stringify(result, (_k, v) => (typeof v === 'bigint' ? String(v) : v)),
-  )
+  dbg('qrCodeLoginV2ForSecure', result, (result as any).statusCode)
   const err = replyError(result)
   if (err) {
     // Error 100 = the QR code's own validity lapsed between issue and this
