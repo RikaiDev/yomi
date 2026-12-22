@@ -24,20 +24,14 @@ import { encodeCallMessage } from '../../core/thrift/index.js'
 import type { ThriftFieldTuple } from '../../core/thrift/types.js'
 import type { LoginIdentity } from '../identity.js'
 import { authPathFor, identityFor, usesCompactAuth } from '../identity.js'
+import { formatLoginTrace, printLoginTrace } from '../login-trace.js'
 
 /** getRSAKeyInfo path (binary protocol, identity-independent). */
 export const RSA_KEY_INFO_PATH = '/api/v3/TalkService.do'
 
-/** Step-level reply dump: timestamped, one line per protocol call. */
+/** Step-level trace without reply content (see ../login-trace.ts). */
 function dbg(label: string, result: unknown, statusCode?: unknown): void {
-  const t = new Date().toISOString().slice(11, 23)
-  // i64 fields parse to BigInt; plain JSON.stringify throws on them.
-  const safe = JSON.stringify(result, (_k, v) =>
-    typeof v === 'bigint' ? String(v) : v,
-  )
-  console.error(
-    `[EMAIL-DEBUG] ${label} t=${t} status=${statusCode ?? '-'} raw=${safe}`,
-  )
+  printLoginTrace('EMAIL', formatLoginTrace(label, result, statusCode))
 }
 
 /** Read one nested field out of a decoded response (yomi decoder shape). */

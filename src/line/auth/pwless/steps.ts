@@ -16,6 +16,7 @@ import {
   structField,
 } from '../../core/thrift/index.js'
 import type { ThriftFieldTuple } from '../../core/thrift/types.js'
+import { formatLoginTrace, printLoginTrace } from '../login-trace.js'
 
 /**
  * Number of long-poll hops `checkPinCodeVerified` makes before giving up.
@@ -49,15 +50,11 @@ interface PwlessContext {
  */
 
 /**
- * Step-level wire dump: timestamped, one line per protocol call. The phone
- * flow's identity determines which steps the server accepts, so every
- * call's raw reply and its time are needed to see where a cell diverges.
+ * Step-level trace without reply content (see ../login-trace.ts): which call
+ * ran and how it ended is enough to see where a cell diverges.
  */
 function dbg(label: string, result: unknown): void {
-  const t = new Date().toISOString().slice(11, 23)
-  console.error(
-    `[PWLESS-DEBUG] ${label} t=${t} raw=${JSON.stringify(result, (_k, v) => (typeof v === 'bigint' ? String(v) : v))}`,
-  )
+  printLoginTrace('PWLESS', formatLoginTrace(label, result))
 }
 
 export async function createSession(
