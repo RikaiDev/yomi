@@ -292,7 +292,7 @@ export const TOOLS: Tool[] = [
   },
   {
     description:
-      'Sends an E2EE image to a LINE conversation immediately (encrypt → upload to OBS → send). Works for 1:1/group/room; fails honestly if the key cannot be resolved or the upload is rejected. One send per call. Provide exactly one of image_path or image_base64.',
+      'Sends an E2EE image to a LINE conversation immediately (encrypt → upload to OBS → send). Works for 1:1/group/room; fails honestly if the key cannot be resolved or the upload is rejected. Maximum 200 MB. One send per call. Provide exactly one of image_path or image_base64.',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -318,7 +318,7 @@ export const TOOLS: Tool[] = [
   },
   {
     description:
-      'Sends an E2EE file attachment (any type — .docx, .pdf, .zip, …) to a LINE conversation immediately (same pipeline as send_image; the original filename is sealed end-to-end). Works for 1:1/group/room; fails honestly if the key cannot be resolved or the upload is rejected. One send per call. Provide exactly one of file_path or file_base64; file_name is required with file_base64 (and overrides the basename when given with file_path).',
+      'Sends an E2EE file attachment (any type — .docx, .pdf, .zip, …) to a LINE conversation immediately (same pipeline as send_image; the original filename is sealed end-to-end). Works for 1:1/group/room; fails honestly if the key cannot be resolved or the upload is rejected. Maximum 200 MB. One send per call. Provide exactly one of file_path or file_base64; file_name is required with file_base64 (and overrides the basename when given with file_path).',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -349,7 +349,7 @@ export const TOOLS: Tool[] = [
   },
   {
     description:
-      'Sends an E2EE audio message to a LINE conversation immediately (same pipeline as send_file). Provide exactly one of file_path or audio_base64; optional duration_ms sets the recipient player length. Works for 1:1/group/room. One send per call.',
+      'Sends an E2EE audio message to a LINE conversation immediately (same pipeline as send_file). Provide exactly one of file_path or audio_base64; optional duration_ms sets the recipient player length. Works for 1:1/group/room. Maximum 200 MB. One send per call.',
     inputSchema: {
       type: 'object' as const,
       properties: {
@@ -385,7 +385,7 @@ export const TOOLS: Tool[] = [
   },
   {
     description:
-      'Sends an E2EE video to a LINE conversation immediately (same pipeline as send_file; uses LINE chunked video encryption so it plays and integrity-verifies on official clients). Provide exactly one of file_path or video_base64; optional duration_ms sets the scrubber length. Works for 1:1/group/room. One send per call.',
+      'Sends an E2EE video to a LINE conversation immediately (same pipeline as send_file; uses LINE chunked video encryption so it plays and integrity-verifies on official clients). Provide exactly one of file_path or video_base64; optional duration_ms sets the scrubber length. Works for 1:1/group/room. Maximum 200 MB. One send per call.',
     inputSchema: {
       type: 'object' as const,
       properties: {

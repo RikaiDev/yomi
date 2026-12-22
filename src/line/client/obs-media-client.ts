@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
+import http2 from 'node:http2'
 import https from 'node:https'
 import { LINE_APP_CONFIG } from '../core/config.js'
 import { TBinaryWriter } from '../core/thrift/binary/binary-writer.js'
@@ -10,6 +11,100 @@ const OBS_HOST = 'obs.line-apps.com'
 // (LINE_GW_HOST_DOMAIN). obs.line-apps.com returns 400 for the /oa/ upload
 // route; only the gateway accepts it, and only with an encrypted access token.
 const OBS_UPLOAD_HOST = 'gwz.line.naver.jp'
+
+/**
+ * Largest upload body Yomi sends. This is the largest body the gateway has been
+ * measured to accept over HTTP/2, not a limit LINE publishes. Anything above it
+ * is refused locally, before the file is read or any request is made.
+ */
+export const LINE_UPLOAD_MAX_BYTES = 200 * 1024 * 1024
+
+/** Time allowed for connecting and for the gateway to answer. */
+const UPLOAD_BASE_TIMEOUT_MS = 60_000
+
+/** Slowest upload speed that is still given time to finish (1 Mbit/s). */
+const UPLOAD_MIN_BYTES_PER_SECOND = 125_000
+
+/**
+ * Time allowed for one upload. It grows with the body because delivery progress
+ * cannot be observed: a runtime may report data as written, or a stream as
+ * idle, while the bytes are still in its own buffer.
+ *
+ * @param byteLength - Size of the body, in bytes.
+ * @returns Time limit in milliseconds.
+ */
+export function uploadTimeoutMs(byteLength: number): number {
+  return (
+    UPLOAD_BASE_TIMEOUT_MS +
+    Math.ceil((byteLength / UPLOAD_MIN_BYTES_PER_SECOND) * 1000)
+  )
+}
+
+/**
+ * Refuse a body that is over {@link LINE_UPLOAD_MAX_BYTES}.
+ *
+ * @param byteLength - Size of the media, in bytes.
+ */
+export function assertUploadSize(byteLength: number): void {
+  if (byteLength <= LINE_UPLOAD_MAX_BYTES) return
+  const toMb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(1)
+  throw new Error(
+    `Media is too large to send: ${toMb(byteLength)} MB, and the limit is ${toMb(LINE_UPLOAD_MAX_BYTES)} MB. Nothing was sent.`,
+  )
+}
+
+/**
+ * POST one body over HTTP/2.
+ *
+ * HTTP/2 is explicit because the gateway answers 413 to a body of a few
+ * megabytes over HTTP/1.1, and a runtime's `fetch` may use HTTP/1.1 without
+ * saying so.
+ *
+ * @param url - Full request URL.
+ * @param headers - Request headers.
+ * @param body - Request body.
+ * @param timeoutMs - Time allowed for the whole upload.
+ * @returns Response status and headers.
+ */
+export async function postOverHttp2(
+  url: string,
+  headers: Record<string, string>,
+  body: Buffer,
+  timeoutMs = uploadTimeoutMs(body.length),
+): Promise<{ status: number; headers: http2.IncomingHttpHeaders }> {
+  const { origin, pathname } = new URL(url)
+  const session = http2.connect(origin)
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await new Promise((resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error('LINE OBS upload timed out')),
+        timeoutMs,
+      )
+      session.on('error', reject)
+      const request = session.request({
+        ...headers,
+        ':method': 'POST',
+        ':path': pathname,
+        'content-length': String(body.length),
+      })
+      request.on('error', reject)
+      request.on('close', () =>
+        reject(new Error('LINE OBS upload closed without a response')),
+      )
+      request.on('response', (responseHeaders) =>
+        resolve({
+          headers: responseHeaders,
+          status: Number(responseHeaders[':status']),
+        }),
+      )
+      request.end(body)
+    })
+  } finally {
+    clearTimeout(timer)
+    session.destroy()
+  }
+}
 
 /**
  * Resolve the client identity a request must present.
@@ -182,6 +277,7 @@ export function downloadLineObsMediaObject(
  * @param options.params - Extra fields merged into the X-Obs-Params header.
  * @param options.lineApp - Session client line application identity.
  * @param options.userAgent - Session client user agent identity.
+ * @param options.post - HTTP/2 transport; replaced in tests.
  * @returns The server-assigned object id and content hash.
  */
 export async function uploadLineObsMediaObject(options: {
@@ -193,14 +289,14 @@ export async function uploadLineObsMediaObject(options: {
   params?: Record<string, unknown>
   lineApp?: string
   userAgent?: string
+  post?: typeof postOverHttp2
 }): Promise<{ oid: string; hash: string | null }> {
+  assertUploadSize(options.data.length)
   // Uploads POST to the LINE gateway (OBS_UPLOAD_HOST) at /oa/r/talk/{sid}/{oid}
   // — a different host AND route than downloads (obs.line-apps.com /r/talk/...).
   // The gateway requires the encrypted access token (not the session JWT), an
-  // application/octet-stream body, AND HTTP/2: over HTTP/1.1 (node:https) it
-  // returns 503, so this uses fetch, which negotiates h2 via ALPN. Verified
-  // live against the real gateway (201 Created). The download-only x-lhm/x-lpv
-  // are absent.
+  // application/octet-stream body, AND HTTP/2 (see postOverHttp2). The
+  // download-only x-lhm/x-lpv are absent.
   const requestUrl = `https://${OBS_UPLOAD_HOST}/oa/r/talk/${options.sid}/${options.objectPath}`
   // The gateway requires `type` and `name` in X-Obs-Params on EVERY upload,
   // including the preview subresource — a request missing `name` is rejected
@@ -222,19 +318,17 @@ export async function uploadLineObsMediaObject(options: {
     'Content-Type': 'application/octet-stream',
     'x-lal': 'ja_JP',
   }
-  const response = await fetch(requestUrl, {
-    method: 'POST',
-    headers,
-    body: options.data,
-  })
+  const post = options.post ?? postOverHttp2
+  const response = await post(requestUrl, headers, options.data)
   if (response.status !== 200 && response.status !== 201) {
     throw new Error(`LINE OBS upload failed: status=${response.status}`)
   }
-  const oid = response.headers.get('x-obs-oid')
-  if (!oid) {
+  const oid = response.headers['x-obs-oid']
+  if (typeof oid !== 'string' || !oid) {
     throw new Error(
       `LINE OBS upload succeeded but response is missing x-obs-oid header (status=${response.status})`,
     )
   }
-  return { oid, hash: response.headers.get('x-obs-hash') }
+  const hash = response.headers['x-obs-hash']
+  return { oid, hash: typeof hash === 'string' ? hash : null }
 }

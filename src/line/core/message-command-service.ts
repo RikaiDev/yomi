@@ -1,5 +1,8 @@
 import crypto from 'node:crypto'
-import { uploadLineObsMediaObject } from '../client/obs-media-client.js'
+import {
+  assertUploadSize,
+  uploadLineObsMediaObject,
+} from '../client/obs-media-client.js'
 import { requireLineClient } from './client-runtime.js'
 import { CONTENT_TYPE } from './constants.js'
 import {
@@ -86,6 +89,7 @@ async function sendE2EEMedia(
   bytes: Buffer,
   spec: E2EEMediaSpec,
 ): Promise<{ messageId: string | null; oid: string; sent: true }> {
+  assertUploadSize(bytes.length)
   const accessToken = await acquireUploadAccessToken(client)
   const keyMaterial = crypto.randomBytes(32).toString('base64')
   const encryptedFile = await (spec.encrypt ?? encryptLineMediaBytes)(
@@ -403,6 +407,7 @@ export function createMessageCommandService(getClient, e2eeManager) {
       // Extract the poster once, up front, so the auxObjects hook can seal it
       // under the pipeline's key material. null (no ffmpeg / failure) => no
       // poster, and the video still sends.
+      assertUploadSize(videoBytes.length)
       const thumbnail = await extractVideoThumbnail(videoBytes)
       return sendE2EEMedia(client, mid, e2eeManager, to, videoBytes, {
         sid: OBS_SID_VIDEO,

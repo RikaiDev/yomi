@@ -59,6 +59,7 @@ describe('waitForDaemonExit', () => {
         calls++
         return calls === 1 ? daemon : null
       },
+      isHealthy: async () => true,
       pollMs: 5,
     })
     expect(exited).toBe(true)
@@ -69,6 +70,7 @@ describe('waitForDaemonExit', () => {
     const daemon = runningDaemon()
     const exited = await waitForDaemonExit({
       isRunning: async () => daemon,
+      isHealthy: async () => true,
       pollMs: 10,
       timeoutMs: 50,
     })

@@ -85,35 +85,22 @@ test('OBS legacy download sends the session client identity', async () => {
 })
 
 test('OBS upload sends the session client identity', async () => {
-  const originalFetch = globalThis.fetch
-  let capturedHeaders: Headers | undefined
-  globalThis.fetch = (async (_input, init) => {
-    capturedHeaders = new Headers(init?.headers)
-    return new Response(null, {
-      status: 201,
-      headers: { 'x-obs-oid': 'oid-uploaded' },
-    })
-  }) as typeof fetch
-
-  try {
-    const result = await uploadLineObsMediaObject({
-      accessToken: 'encrypted-token',
-      data: Buffer.from('ciphertext'),
-      mid: 'u123',
-      objectPath: 'reqid-test',
-      sid: 'emi',
-      ...SECONDARY_IDENTITY,
-    })
-    expect(result.oid).toBe('oid-uploaded')
-    expect(capturedHeaders?.get('user-agent')).toBe(
-      SECONDARY_IDENTITY.userAgent,
-    )
-    expect(capturedHeaders?.get('x-line-application')).toBe(
-      SECONDARY_IDENTITY.lineApp,
-    )
-  } finally {
-    globalThis.fetch = originalFetch
-  }
+  let capturedHeaders: Record<string, string> = {}
+  const result = await uploadLineObsMediaObject({
+    accessToken: 'encrypted-token',
+    data: Buffer.from('ciphertext'),
+    mid: 'u123',
+    objectPath: 'reqid-test',
+    post: async (_url, headers) => {
+      capturedHeaders = headers
+      return { headers: { 'x-obs-oid': 'oid-uploaded' }, status: 201 }
+    },
+    sid: 'emi',
+    ...SECONDARY_IDENTITY,
+  })
+  expect(result.oid).toBe('oid-uploaded')
+  expect(capturedHeaders['User-Agent']).toBe(SECONDARY_IDENTITY.userAgent)
+  expect(capturedHeaders['X-Line-Application']).toBe(SECONDARY_IDENTITY.lineApp)
 })
 
 test('legacy Talk media uses OBS message route, not a TalkService method', async () => {

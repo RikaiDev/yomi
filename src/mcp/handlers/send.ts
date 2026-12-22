@@ -1,11 +1,23 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { assertUploadSize } from '../../line/client/obs-media-client.js'
 import { buildMentionMetadata, type Mention } from '../../line/core/mention.js'
 import type { LineProtocolService } from '../../line/core/service.js'
 import { createCliLogger } from '../../util/log.js'
 import { jsonText, toolError } from './shared.js'
 
 const log = createCliLogger('Yomi')
+
+/**
+ * Read a media file to send, refusing an oversized one before it is loaded.
+ *
+ * @param filePath - Local path given by the caller.
+ * @returns File bytes.
+ */
+async function readMediaFile(filePath: string): Promise<Buffer> {
+  assertUploadSize((await fs.stat(filePath)).size)
+  return fs.readFile(filePath)
+}
 
 /**
  * Handle `send_message` — REALLY sends a text message to a real LINE
@@ -123,7 +135,7 @@ export async function handleSendImage(
   let fileName: string | null = null
   if (args.imagePath) {
     try {
-      imageBytes = await fs.readFile(args.imagePath)
+      imageBytes = await readMediaFile(args.imagePath)
     } catch (error: any) {
       return toolError(
         `Could not read imagePath "${args.imagePath}": ${error?.message ?? String(error)}`,
@@ -205,7 +217,7 @@ export async function handleSendFile(
   let fileName: string
   if (args.filePath) {
     try {
-      fileBytes = await fs.readFile(args.filePath)
+      fileBytes = await readMediaFile(args.filePath)
     } catch (error: any) {
       return toolError(
         `Could not read filePath "${args.filePath}": ${error?.message ?? String(error)}`,
@@ -504,7 +516,7 @@ export async function handleSendAudio(
   let fileName: string | null = args.fileName ?? null
   if (args.filePath) {
     try {
-      audioBytes = await fs.readFile(args.filePath)
+      audioBytes = await readMediaFile(args.filePath)
     } catch (error: any) {
       return toolError(
         `Could not read filePath "${args.filePath}": ${error?.message ?? String(error)}`,
@@ -593,7 +605,7 @@ export async function handleSendVideo(
   let fileName: string | null = args.fileName ?? null
   if (args.filePath) {
     try {
-      videoBytes = await fs.readFile(args.filePath)
+      videoBytes = await readMediaFile(args.filePath)
     } catch (error: any) {
       return toolError(
         `Could not read filePath "${args.filePath}": ${error?.message ?? String(error)}`,
