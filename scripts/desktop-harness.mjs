@@ -191,12 +191,14 @@ for (const sourcePath of sourceFiles) {
   else if (mtime(outputPath) < mtime(sourcePath)) fail(`stale compiled artifact: ${relative(root, outputPath)}`)
 }
 
+const infoPlistLocalizations = ['en.lproj', 'ja.lproj', 'zh-Hant.lproj']
 const nativeSources = [
   ...nativeSwiftFiles,
   join(root, 'desktop', 'mac-native', 'Info.plist'),
   join(root, 'desktop', 'mac-native', 'AppIcon.icns'),
   join(root, 'desktop', 'mac-native', 'Design', 'AppliedGlyphs', 'YomiKomainuLine.svg'),
   join(root, 'desktop', 'mac-native', 'Design', 'AppliedGlyphs', 'YomiKomainuAgent.svg'),
+  ...infoPlistLocalizations.map((lproj) => join(root, 'desktop', 'mac-native', 'Resources', lproj, 'InfoPlist.strings')),
 ]
 for (const sourcePath of nativeSources) {
   if (mtime(executable) < mtime(sourcePath)) fail(`stale native artifact: ${relative(root, sourcePath)}`)
@@ -208,6 +210,7 @@ for (const resource of [
   join(app, 'Contents', 'Resources', 'AppIcon.icns'),
   join(app, 'Contents', 'Resources', 'YomiKomainuLine.svg'),
   join(app, 'Contents', 'Resources', 'YomiKomainuAgent.svg'),
+  ...infoPlistLocalizations.map((lproj) => join(app, 'Contents', 'Resources', lproj, 'InfoPlist.strings')),
 ]) {
   if (!existsSync(resource)) fail(`missing app resource: ${relative(root, resource)}`)
   else if (mtime(resource) < Math.max(...nativeSources.map(mtime))) fail(`stale app resource: ${relative(root, resource)}`)

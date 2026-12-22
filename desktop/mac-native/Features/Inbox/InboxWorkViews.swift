@@ -746,10 +746,7 @@ struct WorkModeView: View {
     }
 
     private func activityDate(_ milliseconds: Double) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .short
-        formatter.timeStyle = .short
-        return formatter.string(from: Date(timeIntervalSince1970: milliseconds / 1000))
+        LocalizedTimeLabel.dateTime(milliseconds: milliseconds, dateStyle: .short)
     }
 }
 
@@ -850,10 +847,7 @@ struct TrackingDetailView: View {
     }
 
     private func evidenceDate(_ milliseconds: Double) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return formatter.string(from: Date(timeIntervalSince1970: milliseconds / 1000))
+        LocalizedTimeLabel.dateTime(milliseconds: milliseconds, dateStyle: .medium)
     }
 }
 
@@ -917,7 +911,6 @@ struct WorkItemsSection: View {
     }
 
     private static func timeString(_ milliseconds: Double) -> String {
-        let date = Date(timeIntervalSince1970: milliseconds / 1000)
-        return DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short)
+        LocalizedTimeLabel.dateTime(milliseconds: milliseconds, dateStyle: .short)
     }
 }

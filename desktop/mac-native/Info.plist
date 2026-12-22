@@ -2,6 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleLocalizations</key>
+    <array>
+        <string>en</string>
+        <string>ja</string>
+        <string>zh-Hant</string>
+    </array>
     <key>CFBundleExecutable</key>
     <string>Yomi</string>
     <key>CFBundleIdentifier</key>
@@ -25,10 +33,10 @@
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Yomi 只在你按下麥克風時使用麥克風，將語音轉成可確認後送出的文字。</string>
+    <string>Yomi uses the microphone only when you press the microphone button, to turn your speech into text you can review before sending.</string>
     <key>NSSpeechRecognitionUsageDescription</key>
-    <string>Yomi 只在你按下麥克風時使用語音辨識，將語音轉成可確認後送出的文字。</string>
+    <string>Yomi uses speech recognition only when you press the microphone button, to turn your speech into text you can review before sending.</string>
     <key>NSCameraUsageDescription</key>
-    <string>Yomi 只在你按下相機時使用相機拍攝要送出的圖片。</string>
+    <string>Yomi uses the camera only when you press the camera button, to take a picture to send.</string>
 </dict>
 </plist>

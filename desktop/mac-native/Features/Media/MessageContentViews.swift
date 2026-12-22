@@ -279,7 +279,7 @@ private struct MessageEventRow: View {
                     Text(description)
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(.secondary)
-                    Text(msg.timeString)
+                    Text(msg.displayTimeString)
                         .font(.system(size: 11))
                         .foregroundColor(.secondary.opacity(0.65))
                         .lineLimit(1)
@@ -426,7 +426,7 @@ struct ChatMessageBubbleRow: View {
                         .foregroundColor(.secondary)
                         .multilineTextAlignment(.center)
                         .textSelection(.enabled)
-                    Text(msg.timeString)
+                    Text(msg.displayTimeString)
                         .font(.system(size: 11))
                         .foregroundColor(.secondary.opacity(0.65))
                         .lineLimit(1)
@@ -454,7 +454,7 @@ struct ChatMessageBubbleRow: View {
                                 .accessibilityLabel(state.i18n.t("message_send_failed"))
                                 .padding(.bottom, 2)
                         }
-                        Text(msg.timeString)
+                        Text(msg.displayTimeString)
                             .font(.system(size: 12))
                             .foregroundColor(.secondary.opacity(0.7))
                             .lineLimit(1)
@@ -475,7 +475,7 @@ struct ChatMessageBubbleRow: View {
                                 .foregroundColor(.secondary)
                             HStack(alignment: .bottom, spacing: 6) {
                                 threadedContent
-                                Text(msg.timeString)
+                                Text(msg.displayTimeString)
                                     .font(.system(size: 12))
                                     .foregroundColor(.secondary.opacity(0.7))
                                     .lineLimit(1)
@@ -545,9 +545,10 @@ struct ThreadInspectorView: View {
                         ForEach(root.threadReplies ?? []) { reply in
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
-                                    Text(reply.fromName).font(.system(size: 12, weight: .semibold))
+                                    Text(reply.isSelf ? state.i18n.t("message_you") : reply.fromName)
+                                        .font(.system(size: 12, weight: .semibold))
                                     Spacer()
-                                    Text(reply.timeString)
+                                    Text(reply.displayTimeString)
                                         .font(.system(size: 11))
                                         .foregroundColor(.secondary)
                                         .lineLimit(1)

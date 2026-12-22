@@ -616,7 +616,7 @@ struct ChatRowView: View {
 
                 // 3. Right column: Timestamp (Top) & Badges/Mute (Bottom)
                 VStack(alignment: .trailing, spacing: 3) {
-                    Text(item.timeString)
+                    Text(item.displayTimeString)
                         .font(.system(size: 12, weight: item.unreadCount > 0 && !item.isMuted ? .semibold : .regular))
                         .foregroundColor(timeColor)
 

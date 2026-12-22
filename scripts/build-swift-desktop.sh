@@ -15,6 +15,12 @@ cp desktop/mac-native/Info.plist "$app/Contents/Info.plist"
 cp desktop/mac-native/AppIcon.icns "$app/Contents/Resources/AppIcon.icns"
 cp desktop/mac-native/Design/AppliedGlyphs/YomiKomainuLine.svg "$app/Contents/Resources/YomiKomainuLine.svg"
 cp desktop/mac-native/Design/AppliedGlyphs/YomiKomainuAgent.svg "$app/Contents/Resources/YomiKomainuAgent.svg"
+# Localized Info.plist strings (permission prompts). macOS picks the one that
+# matches the system language from CFBundleLocalizations.
+for lproj in desktop/mac-native/Resources/*.lproj; do
+  rm -rf "$app/Contents/Resources/$(basename "$lproj")"
+  cp -R "$lproj" "$app/Contents/Resources/"
+done
 
 sources=()
 while IFS= read -r source; do sources+=("$source"); done < <(
