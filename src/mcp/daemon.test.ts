@@ -108,6 +108,18 @@ describe('Yomi MCP Daemon', () => {
     releaseDaemonLock(third.lock)
   })
 
+  test('a late release leaves the lock of a successor in the same process', () => {
+    const first = acquireDaemonLock()
+    if (!first.locked) throw new Error('expected the first lock')
+    rmSync(daemonLockPath())
+    const successor = acquireDaemonLock()
+    if (!successor.locked) throw new Error('expected the successor lock')
+    releaseDaemonLock(first.lock)
+    expect(existsSync(daemonLockPath())).toBe(true)
+    releaseDaemonLock(successor.lock)
+    expect(existsSync(daemonLockPath())).toBe(false)
+  })
+
   test('acquireDaemonLock recovers a stale lock from a dead holder', () => {
     const dir = dirname(daemonLockPath())
     if (!existsSync(dir)) {

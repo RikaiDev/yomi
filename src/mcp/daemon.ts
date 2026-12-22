@@ -13,6 +13,7 @@ import { createHash } from 'node:crypto'
 import {
   closeSync,
   existsSync,
+  fstatSync,
   mkdirSync,
   openSync,
   readdirSync,
@@ -117,7 +118,6 @@ export function daemonLockPath(): string {
 
 export interface DaemonLock {
   fd: number
-  pid: number
 }
 
 /** Thrown by `startDaemonServer` when another live daemon owns the lock. */
@@ -175,7 +175,7 @@ export function acquireDaemonLock(): DaemonLockResult {
     try {
       const fd = openSync(file, 'wx')
       writeSync(fd, String(process.pid))
-      return { locked: true, lock: { fd, pid: process.pid } }
+      return { locked: true, lock: { fd } }
     } catch (error: any) {
       if (error?.code !== 'EEXIST') {
         throw error
@@ -206,15 +206,17 @@ export function acquireDaemonLock(): DaemonLockResult {
 
 /**
  * Release a lock acquired by `acquireDaemonLock`. Idempotent; never removes a
- * successor's lock file.
+ * successor's lock file. The files are compared, not the pids: a successor in
+ * the same process writes the same pid.
  *
  * @param lock - The lock returned by a successful `acquireDaemonLock`.
  */
 export function releaseDaemonLock(lock: DaemonLock): void {
   const file = daemonLockPath()
   try {
-    const currentPid = parseInt(readFileSync(file, 'utf8').trim(), 10)
-    if (currentPid === lock.pid) {
+    const held = fstatSync(lock.fd, { bigint: true })
+    const current = statSync(file, { bigint: true })
+    if (held.ino === current.ino && held.dev === current.dev) {
       unlinkSync(file)
     }
   } catch {}
