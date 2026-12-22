@@ -468,7 +468,7 @@ struct ChatMessageBubbleRow: View {
                             CachedAvatarView(pictureUrl: msg.fromPictureUrl, title: msg.fromName, size: 28)
                         }
                         .buttonStyle(.plain)
-                        .help("提及 \(msg.fromName)")
+                        .help(state.i18n.f("mention_user", msg.fromName))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(msg.fromName)
                                 .font(.system(size: 12, weight: .medium))

@@ -33,6 +33,8 @@ private final class YomiToolbarDelegate: NSObject, NSToolbarDelegate {
     weak var window: NSWindow?
     private var themeButton: NSButton?
     private var syncButton: NSButton?
+    private var themeItem: NSToolbarItem?
+    private var syncItem: NSToolbarItem?
     private var observation: AnyCancellable?
 
     init(state: AppState, window: NSWindow) {
@@ -57,17 +59,17 @@ private final class YomiToolbarDelegate: NSObject, NSToolbarDelegate {
     {
         let item = NSToolbarItem(itemIdentifier: itemIdentifier)
         if itemIdentifier == Self.themeIdentifier {
-            let button = toolbarButton(symbol: "circle.lefthalf.filled", label: "切換外觀", action: #selector(toggleTheme(_:)))
+            let button = toolbarButton(
+                symbol: "circle.lefthalf.filled", label: state.i18n.t("toolbar_toggle_appearance"), action: #selector(toggleTheme(_:)))
             themeButton = button
             item.view = button
-            item.label = "切換外觀"
-            item.toolTip = "切換外觀"
+            themeItem = item
         } else if itemIdentifier == Self.syncIdentifier {
-            let button = toolbarButton(symbol: "arrow.triangle.2.circlepath", label: "更新訊息", action: #selector(sync(_:)))
+            let button = toolbarButton(
+                symbol: "arrow.triangle.2.circlepath", label: state.i18n.t("toolbar_refresh_messages"), action: #selector(sync(_:)))
             syncButton = button
             item.view = button
-            item.label = "更新訊息"
-            item.toolTip = "更新訊息"
+            syncItem = item
         } else {
             return nil
         }
@@ -86,6 +88,11 @@ private final class YomiToolbarDelegate: NSObject, NSToolbarDelegate {
     }
 
     private func refreshButtons() {
+        let i18n = state.i18n
+        themeItem?.label = i18n.t("toolbar_toggle_appearance")
+        themeItem?.toolTip = i18n.t("toolbar_toggle_appearance")
+        syncItem?.label = i18n.t("toolbar_refresh_messages")
+        syncItem?.toolTip = i18n.t("toolbar_refresh_messages")
         let isDark: Bool
         switch state.appearance {
         case .light:
@@ -104,25 +111,25 @@ private final class YomiToolbarDelegate: NSObject, NSToolbarDelegate {
             : NSColor(calibratedRed: 0.965, green: 0.949, blue: 0.918, alpha: 1)
         let chromeTint = isDark ? NSColor.white.withAlphaComponent(0.84) : NSColor(calibratedWhite: 0.18, alpha: 0.82)
         switch state.appearance {
-        case .light: setButton(themeButton, symbol: "moon.fill", label: "切換為深色外觀", tint: chromeTint)
-        case .dark: setButton(themeButton, symbol: "sun.max.fill", label: "切換為淺色外觀", tint: chromeTint)
-        case .system: setButton(themeButton, symbol: "circle.lefthalf.filled", label: "目前跟隨系統，點一下切換外觀", tint: chromeTint)
+        case .light: setButton(themeButton, symbol: "moon.fill", label: i18n.t("toolbar_switch_dark"), tint: chromeTint)
+        case .dark: setButton(themeButton, symbol: "sun.max.fill", label: i18n.t("toolbar_switch_light"), tint: chromeTint)
+        case .system: setButton(themeButton, symbol: "circle.lefthalf.filled", label: i18n.t("toolbar_following_system"), tint: chromeTint)
         }
 
         if state.isSyncing {
-            setButton(syncButton, symbol: "arrow.triangle.2.circlepath", label: "正在更新訊息…", tint: .systemOrange)
+            setButton(syncButton, symbol: "arrow.triangle.2.circlepath", label: i18n.t("toolbar_refreshing"), tint: .systemOrange)
             startSyncPulse()
         } else if state.syncError != nil {
             stopSyncPulse()
-            setButton(syncButton, symbol: "arrow.triangle.2.circlepath", label: "更新失敗，點一下重試", tint: .systemRed)
+            setButton(syncButton, symbol: "arrow.triangle.2.circlepath", label: i18n.t("toolbar_refresh_failed"), tint: .systemRed)
         } else if !state.lastSyncTimeString.isEmpty {
             stopSyncPulse()
             setButton(
-                syncButton, symbol: "arrow.triangle.2.circlepath", label: "已同步 · \(state.lastSyncTimeString)",
+                syncButton, symbol: "arrow.triangle.2.circlepath", label: i18n.f("toolbar_synced_at", state.lastSyncTimeString),
                 tint: chromeTint)
         } else {
             stopSyncPulse()
-            setButton(syncButton, symbol: "arrow.triangle.2.circlepath", label: "更新訊息", tint: chromeTint)
+            setButton(syncButton, symbol: "arrow.triangle.2.circlepath", label: i18n.t("toolbar_refresh_messages"), tint: chromeTint)
         }
         syncButton?.isEnabled = !state.isSyncing
     }

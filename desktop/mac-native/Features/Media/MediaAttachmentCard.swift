@@ -21,10 +21,10 @@ struct MediaAttachmentCard: View {
             return effectiveFileName
         }
         switch effectiveMediaType {
-        case "video": return "影片附件"
-        case "audio": return "語音附件"
-        case "file": return "檔案附件"
-        default: return "媒體附件"
+        case "video": return state.i18n.t("media_attachment_video")
+        case "audio": return state.i18n.t("media_attachment_audio")
+        case "file": return state.i18n.t("media_attachment_file")
+        default: return state.i18n.t("media_attachment_generic")
         }
     }
 
@@ -80,9 +80,10 @@ struct MediaAttachmentCard: View {
                         .foregroundColor(EnterpriseTheme.accent)
                 } else {
                     Text(
-                        effectiveMediaType == "video"
-                            ? "影片"
-                            : effectiveMediaType == "audio" ? "語音訊息" : "附件"
+                        state.i18n.t(
+                            effectiveMediaType == "video"
+                                ? "message_video"
+                                : effectiveMediaType == "audio" ? "message_audio" : "attachment_label")
                     )
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
@@ -205,6 +206,7 @@ struct MediaAttachmentCard: View {
 struct StaticMediaAttachmentCard: View {
     let mediaType: String
     let fileName: String?
+    @ObservedObject private var i18n = I18n.shared
 
     var body: some View {
         HStack(spacing: 10) {
@@ -215,11 +217,11 @@ struct StaticMediaAttachmentCard: View {
                 .background(EnterpriseTheme.accent.opacity(0.14))
                 .clipShape(RoundedRectangle(cornerRadius: 7))
             VStack(alignment: .leading, spacing: 3) {
-                Text(fileName ?? "媒體附件")
+                Text(fileName ?? i18n.t("media_attachment_generic"))
                     .font(.system(size: 14, weight: .semibold))
                     .lineLimit(2)
                 Text(
-                    mediaType == "video" ? "影片" : mediaType == "audio" ? "語音訊息" : "附件"
+                    i18n.t(mediaType == "video" ? "message_video" : mediaType == "audio" ? "message_audio" : "attachment_label")
                 )
                 .font(.system(size: 12))
                 .foregroundColor(.secondary)

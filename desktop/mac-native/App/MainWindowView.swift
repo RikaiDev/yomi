@@ -194,7 +194,7 @@ struct YomiEnterpriseMainWindowView: View {
                     onOpenLogin: onOpenLogin,
                     onAskAboutChat: { chatName in
                         selectedTab = .copilot
-                        state.sendAiQuery(prompt: "請分析並總結我與「\(chatName)」的最新對話重點與重要事項")
+                        state.sendAiQuery(prompt: state.i18n.f("agent_prompt_summarize_chat", chatName))
                     },
                     onOpenCopilot: { selectedTab = .copilot },
                     onOpenIntegrations: { selectedTab = .integrations },
@@ -268,7 +268,9 @@ struct CopilotDetailView: View {
                     }
                 } label: {
                     HStack(spacing: 5) {
-                        Text(state.aiConfig.selectedProvider == .autoDetect ? "自動選擇可用的本機 AI" : state.aiConfig.selectedProvider.displayName)
+                        Text(
+                            state.aiConfig.selectedProvider == .autoDetect
+                                ? state.i18n.t("ai_auto_select_local") : state.aiConfig.selectedProvider.displayName)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(.primary)
                         Image(systemName: "chevron.down")
@@ -336,7 +338,7 @@ struct CopilotDetailView: View {
             if state.isShowingAiSettings {
                 VStack(spacing: 8) {
                     LocalAiEngineSelectorView(state: state)
-                    Button("完成") {
+                    Button(state.i18n.t("done")) {
                         withAnimation {
                             state.isShowingAiSettings = false
                         }
@@ -356,11 +358,11 @@ struct CopilotDetailView: View {
 
             HStack(spacing: 8) {
                 Circle().fill(state.isAiThinking ? EnterpriseTheme.accent : .green).frame(width: 7, height: 7)
-                Text("Yomi：\(state.codexStatus)")
+                Text(state.i18n.f("yomi_status_line", state.codexStatus))
                     .font(.system(size: 11, weight: .medium)).foregroundColor(.secondary)
                 Spacer()
                 if state.isAiThinking {
-                    Button("取消") { state.cancelCodexAgent() }
+                    Button(state.i18n.t("cancel")) { state.cancelCodexAgent() }
                         .buttonStyle(.plain).foregroundColor(EnterpriseTheme.accent)
                 }
             }
@@ -441,7 +443,7 @@ struct CopilotDetailView: View {
                                                     Image(systemName: "wrench.and.screwdriver.fill")
                                                         .font(.system(size: 10))
                                                         .foregroundColor(EnterpriseTheme.accent)
-                                                    Text("Yomi 執行紀錄")
+                                                    Text(state.i18n.t("yomi_run_log"))
                                                         .font(.system(size: 10.5, design: .monospaced))
                                                         .foregroundColor(.secondary)
                                                 }
@@ -461,7 +463,7 @@ struct CopilotDetailView: View {
                                                 HStack(spacing: 4) {
                                                     Image(systemName: "doc.on.doc")
                                                         .font(.system(size: 11))
-                                                    Text("複製")
+                                                    Text(state.i18n.t("copy"))
                                                         .font(.system(size: 10.5))
                                                 }
                                                 .foregroundColor(.secondary)
@@ -491,7 +493,7 @@ struct CopilotDetailView: View {
                                 HStack(spacing: 8) {
                                     ProgressView()
                                         .scaleEffect(0.8)
-                                    Text("Yomi 正在整理結果…")
+                                    Text(state.i18n.t("yomi_preparing_results"))
                                         .font(.system(size: 12))
                                         .foregroundColor(.secondary)
                                 }

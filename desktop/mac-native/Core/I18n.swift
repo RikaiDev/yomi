@@ -985,6 +985,8 @@ final class I18n: ObservableObject, @unchecked Sendable {
                 values
                     .merging(I18nMessagingTranslations.values[language] ?? [:]) { _, messaging in messaging }
                     .merging(I18nWorkTranslations.values[language] ?? [:]) { _, work in work }
+                    .merging(I18nInterfaceTranslations.values[language] ?? [:]) { _, interface in interface }
+                    .merging(I18nAgentTranslations.values[language] ?? [:]) { _, agent in agent }
             )
         })
 }

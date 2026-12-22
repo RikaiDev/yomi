@@ -93,7 +93,7 @@ struct HiddenScrollTextEditor: NSViewRepresentable {
         textView.textContainer?.lineFragmentPadding = 0
         textView.textContainerInset = NSSize(width: 11, height: 7)
         textView.textContainer?.containerSize = NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
-        textView.setAccessibilityLabel("回覆訊息")
+        textView.setAccessibilityLabel(I18n.shared.t("composer_reply_accessibility"))
         scrollView.documentView = textView
         scrollView.verticalScroller = nil
         scrollView.horizontalScroller = nil
@@ -311,7 +311,7 @@ struct StickerPickerView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("貼圖")
+            Text(state.i18n.t("sticker"))
                 .font(.system(size: 15, weight: .semibold))
             if !state.stickerPackages.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -322,25 +322,25 @@ struct StickerPickerView: View {
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
-                            .accessibilityLabel("貼圖包 \(package.title)")
+                            .accessibilityLabel(state.i18n.f("sticker_package_named", package.title))
                         }
                     }
                 }
             }
             if state.isLoadingStickers {
-                ProgressView("載入貼圖…")
+                ProgressView(state.i18n.t("stickers_loading"))
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else if let error = state.stickerLoadError {
                 VStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle")
                     Text(error).font(.system(size: 13))
-                    Button("重試") { state.loadOwnedStickers() }
+                    Button(state.i18n.t("retry")) { state.loadOwnedStickers() }
                 }
                 .frame(maxWidth: .infinity, minHeight: 120)
             } else if state.stickerPreviews.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "face.smiling")
-                    Text("沒有可用貼圖").font(.system(size: 13))
+                    Text(state.i18n.t("stickers_empty")).font(.system(size: 13))
                 }
                 .frame(maxWidth: .infinity, minHeight: 120)
             } else {
@@ -363,7 +363,7 @@ struct StickerPickerView: View {
                             .buttonStyle(.plain)
                             .padding(4)
                             .clipShape(RoundedRectangle(cornerRadius: 7))
-                            .accessibilityLabel("貼圖 \(sticker.stickerId)")
+                            .accessibilityLabel(state.i18n.f("sticker_named", sticker.stickerId))
                         }
                     }
                 }

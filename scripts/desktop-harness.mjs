@@ -111,7 +111,7 @@ assertSource(nativeText.includes('我是阿聞') && nativeText.includes('我是�
 assertSource(!nativeText.includes('黃泉雙狛') && nativeText.includes('兩位閱巡者，前來值勤'), 'guardian pair must use the original 閱巡者 identity')
 assertSource(nativeText.includes('struct YomiGuardiansWatermark'), 'low-attention surfaces must support the guardian watermark')
 assertSource(!nativeText.includes('.popover(isPresented: $showYomiSurface'), 'Briefing must open the full Yomi workspace instead of a utility popover')
-assertSource(nativeText.includes('Text("交代 Yomi")') && nativeText.includes('Text("⌘J")'), 'Briefing must expose an outcome-oriented Yomi action with its shortcut')
+assertSource(nativeText.includes('Text(state.i18n.t("yomi_assign"))') && nativeText.includes('Text("⌘J")'), 'Briefing must expose an outcome-oriented Yomi action with its shortcut')
 assertSource(nativeText.includes('window?.appearance = NSAppearance(named: .aqua)') && nativeText.includes('window?.appearance = NSAppearance(named: .darkAqua)'), 'titlebar chrome must follow the selected theme')
 assertSource(nativeText.includes('deadline: .now() + 120'), 'Codex streaming must have an inactivity watchdog')
 assertSource(nativeText.includes('eventLogger.lifecycle("turn_reuse"'), 'subsequent prompts must reuse the active Codex thread')
