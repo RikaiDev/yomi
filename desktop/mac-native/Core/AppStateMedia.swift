@@ -65,13 +65,10 @@ extension AppState {
             mediaPreviewAudioData[messageId] == nil
         else { return }
         guard !mediaPreviewLoading.contains(loadingKey) else { return }
-        guard let nodePath = YomiPathResolver.findNodePath(), let paths = YomiPathResolver.findRunMjs() else {
-            return
-        }
         mediaPreviewLoading.insert(loadingKey)
         mediaPreviewFailures.remove(messageId)
 
-        DispatchQueue.global(qos: .userInitiated).async {
+        Task.detached(priority: .userInitiated) {
             // `Set` is not thread-safe. Multiple media previews complete in
             // parallel when a newly opened conversation contains images; all
             // access to this UI-owned set must stay on the main queue.
@@ -92,45 +89,10 @@ extension AppState {
                 }
                 return
             }
-            let process = Process()
-            process.launchPath = nodePath
-            process.environment = Self.bridgeEnvironment()
-            process.currentDirectoryPath = paths.projectDir
-            process.arguments = [paths.runMjs, "media-preview", chatId, messageId]
-            if original { process.arguments?.append("original") }
-            process.arguments?.append("--file-output")
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = FileHandle.nullDevice
-
             do {
-                try process.run()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                guard process.terminationStatus == 0,
-                    let jsonString = String(data: data, encoding: .utf8),
-                    let jsonStart = jsonString.firstIndex(of: "{"),
-                    let jsonData = String(jsonString[jsonStart...]).data(using: .utf8),
-                    let payload = try? JSONDecoder().decode(MediaPreviewPayload.self, from: jsonData)
-                else {
-                    DispatchQueue.main.async { self.mediaPreviewFailures.insert(messageId) }
-                    return
-                }
-                let decoded: Data?
-                if let filePath = payload.filePath {
-                    let fileURL = URL(fileURLWithPath: filePath)
-                    decoded = try? Data(contentsOf: fileURL)
-                    try? FileManager.default.removeItem(at: fileURL.deletingLastPathComponent())
-                } else if let base64 = payload.data {
-                    decoded = Data(base64Encoded: base64)
-                } else {
-                    decoded = nil
-                }
-                guard let decoded else {
-                    DispatchQueue.main.async { self.mediaPreviewFailures.insert(messageId) }
-                    return
-                }
-                let mimeType = payload.mimeType?.lowercased() ?? ""
+                let media = try await self.backend.media(chatId: chatId, messageId: messageId, original: original)
+                let decoded = media.data
+                let mimeType = media.mimeType?.lowercased() ?? ""
                 if mimeType.hasPrefix("video/"),
                     let videoURL = MediaFileCache.saveVideo(decoded, messageId: messageId)
                 {
@@ -152,6 +114,8 @@ extension AppState {
                         self.mediaPreviewFailures.insert(messageId)
                     }
                 }
+            } catch YomiBackendError.unavailable {
+                return
             } catch {
                 DispatchQueue.main.async { self.mediaPreviewFailures.insert(messageId) }
             }
@@ -201,59 +165,25 @@ extension AppState {
             }
         }
 
-        guard let nodePath = YomiPathResolver.findNodePath(), let paths = YomiPathResolver.findRunMjs() else {
-            return
-        }
-
         mediaDownloadingMessageIds.insert(messageId)
 
-        DispatchQueue.global(qos: .userInitiated).async {
+        Task.detached(priority: .userInitiated) {
             defer {
                 DispatchQueue.main.async {
                     self.mediaDownloadingMessageIds.remove(messageId)
                 }
             }
 
-            let process = Process()
-            process.launchPath = nodePath
-            process.environment = Self.bridgeEnvironment()
-            process.currentDirectoryPath = paths.projectDir
-            process.arguments = [paths.runMjs, "media-preview", chatId, messageId, "original", "--file-output"]
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = FileHandle.nullDevice
-
             do {
-                try process.run()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                guard process.terminationStatus == 0,
-                    let jsonString = String(data: data, encoding: .utf8),
-                    let jsonStart = jsonString.firstIndex(of: "{"),
-                    let jsonData = String(jsonString[jsonStart...]).data(using: .utf8),
-                    let payload = try? JSONDecoder().decode(MediaPreviewPayload.self, from: jsonData)
-                else {
-                    return
-                }
-
-                let decoded: Data?
-                if let filePath = payload.filePath {
-                    let fileURL = URL(fileURLWithPath: filePath)
-                    decoded = try? Data(contentsOf: fileURL)
-                    try? FileManager.default.removeItem(at: fileURL.deletingLastPathComponent())
-                } else if let base64 = payload.data {
-                    decoded = Data(base64Encoded: base64)
-                } else {
-                    decoded = nil
-                }
-
-                guard let fileData = decoded, !fileData.isEmpty else { return }
+                let media = try await self.backend.media(chatId: chatId, messageId: messageId, original: true)
+                let fileData = media.data
+                guard !fileData.isEmpty else { return }
 
                 let effectiveFileName =
                     (suggestedFileName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
                         ? suggestedFileName : nil)
-                    ?? (payload.fileName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
-                        ? payload.fileName : nil)
+                    ?? (media.fileName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+                        ? media.fileName : nil)
                     ?? "attachment"
 
                 DispatchQueue.main.async {
@@ -310,15 +240,12 @@ extension AppState {
         completion: @escaping ([URL]) -> Void
     ) {
         let materials = work.materials.filter(\.isAttachment)
-        guard !materials.isEmpty,
-            let nodePath = YomiPathResolver.findNodePath(),
-            let paths = YomiPathResolver.findRunMjs()
-        else {
+        guard !materials.isEmpty else {
             completion([])
             return
         }
         let callback = DesktopMediaShareCallback(completion)
-        DispatchQueue.global(qos: .userInitiated).async {
+        Task.detached(priority: .userInitiated) {
             let root = FileManager.default.temporaryDirectory
                 .appendingPathComponent("YomiWorkShares/\(work.id)", isDirectory: true)
             try? FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -330,37 +257,13 @@ extension AppState {
                     urls.append(existing)
                     continue
                 }
-                let process = Process()
-                process.launchPath = nodePath
-                process.environment = Self.bridgeEnvironment()
-                process.currentDirectoryPath = paths.projectDir
-                process.arguments = [paths.runMjs, "media-preview", material.chatId, material.messageId, "original", "--file-output"]
-                let pipe = Pipe()
-                process.standardOutput = pipe
-                process.standardError = FileHandle.nullDevice
                 do {
-                    try process.run()
-                    let output = pipe.fileHandleForReading.readDataToEndOfFile()
-                    process.waitUntilExit()
-                    guard process.terminationStatus == 0,
-                        let raw = String(data: output, encoding: .utf8),
-                        let start = raw.firstIndex(of: "{"),
-                        let json = String(raw[start...]).data(using: .utf8),
-                        let payload = try? JSONDecoder().decode(MediaPreviewPayload.self, from: json)
-                    else { continue }
-                    let data: Data?
-                    if let filePath = payload.filePath {
-                        let source = URL(fileURLWithPath: filePath)
-                        data = try? Data(contentsOf: source)
-                        try? FileManager.default.removeItem(at: source.deletingLastPathComponent())
-                    } else if let base64 = payload.data {
-                        data = Data(base64Encoded: base64)
-                    } else {
-                        data = nil
-                    }
-                    guard let data, !data.isEmpty else { continue }
+                    let media = try await self.backend.media(
+                        chatId: material.chatId, messageId: material.messageId, original: true)
+                    let data = media.data
+                    guard !data.isEmpty else { continue }
                     let fallback = "line-\(index + 1)-\(material.messageId).\(self.shareExtension(material.mediaType))"
-                    let name = payload.fileName?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let name = media.fileName?.trimmingCharacters(in: .whitespacesAndNewlines)
                     let target = root.appendingPathComponent(name?.isEmpty == false ? name! : fallback)
                     try data.write(to: target, options: .atomic)
                     urls.append(target)

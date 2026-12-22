@@ -7,28 +7,14 @@ private final class SendMessageCallbackBox: @unchecked Sendable {
 
 extension AppState {
     func loadOwnedStickers() {
-        guard !isLoadingStickers,
-            let nodePath = YomiPathResolver.findNodePath(),
-            let paths = YomiPathResolver.findRunMjs()
-        else {
-            if YomiPathResolver.findNodePath() == nil { stickerLoadError = i18n.t("runtime_missing") }
-            return
-        }
+        guard !isLoadingStickers else { return }
         isLoadingStickers = true
         stickerLoadError = nil
         let language = i18n.currentLanguage.rawValue
-        DispatchQueue.global(qos: .userInitiated).async {
-            let process = DesktopBridgeRunner.makeProcess(nodePath: nodePath, paths: paths)
-            process.arguments = [paths.runMjs, "list-stickers", language]
-            let output = DesktopBridgeRunner.outputPipe()
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
+        Task.detached(priority: .userInitiated) {
             do {
-                try DesktopBridgeRunner.start(process)
-                let data = DesktopBridgeRunner.read(output)
-                DesktopBridgeRunner.wait(process)
-                guard DesktopBridgeRunner.status(process) == 0,
-                    let text = String(data: data, encoding: .utf8),
+                let data = try await self.backend.run("list-stickers", [language])
+                guard let text = String(data: data, encoding: .utf8),
                     let start = text.firstIndex(of: "["),
                     let json = String(text[start...]).data(using: .utf8),
                     let packages = try? JSONDecoder().decode([StickerPackageItem].self, from: json)
@@ -37,6 +23,11 @@ extension AppState {
                     self.stickerPackages = packages
                     self.isLoadingStickers = false
                     if let first = packages.first { self.loadStickerPreviews(packageId: first.packageId) }
+                }
+            } catch YomiBackendError.unavailable {
+                DispatchQueue.main.async {
+                    self.isLoadingStickers = false
+                    self.stickerLoadError = self.i18n.t("runtime_missing")
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -48,25 +39,14 @@ extension AppState {
     }
 
     func loadStickerPreviews(packageId: String) {
-        guard !packageId.isEmpty,
-            let nodePath = YomiPathResolver.findNodePath(),
-            let paths = YomiPathResolver.findRunMjs()
-        else { return }
+        guard !packageId.isEmpty else { return }
         isLoadingStickers = true
         stickerLoadError = nil
         let language = i18n.currentLanguage.rawValue
-        DispatchQueue.global(qos: .userInitiated).async {
-            let process = DesktopBridgeRunner.makeProcess(nodePath: nodePath, paths: paths)
-            process.arguments = [paths.runMjs, "sticker-previews", packageId, "12", language]
-            let output = DesktopBridgeRunner.outputPipe()
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
+        Task.detached(priority: .userInitiated) {
             do {
-                try DesktopBridgeRunner.start(process)
-                let data = DesktopBridgeRunner.read(output)
-                DesktopBridgeRunner.wait(process)
-                guard DesktopBridgeRunner.status(process) == 0,
-                    let text = String(data: data, encoding: .utf8),
+                let data = try await self.backend.run("sticker-previews", [packageId, "12", language])
+                guard let text = String(data: data, encoding: .utf8),
                     let start = text.firstIndex(of: "["),
                     let json = String(text[start...]).data(using: .utf8),
                     let previews = try? JSONDecoder().decode([StickerPreviewItem].self, from: json)
@@ -75,6 +55,8 @@ extension AppState {
                     self.stickerPreviews = previews
                     self.isLoadingStickers = false
                 }
+            } catch YomiBackendError.unavailable {
+                DispatchQueue.main.async { self.isLoadingStickers = false }
             } catch {
                 DispatchQueue.main.async {
                     self.isLoadingStickers = false
@@ -86,17 +68,16 @@ extension AppState {
 
     private func sendLineCommand(
         chatId: String,
+        command: String,
         arguments: [String],
-        environment: [String: String]? = nil,
+        files: [URL] = [],
+        environment: [String: String] = [:],
         securityScopedURL: URL? = nil,
         failureMessage: String,
         recordReply: Bool = false,
         completion: @escaping (Bool, String?) -> Void
     ) {
-        guard !chatId.isEmpty, !isSendingReply,
-            let nodePath = YomiPathResolver.findNodePath(),
-            let paths = YomiPathResolver.findRunMjs()
-        else {
+        guard !chatId.isEmpty, !isSendingReply else {
             completion(false, nil)
             return
         }
@@ -105,27 +86,24 @@ extension AppState {
         replyFeedbackIsError = false
         let callback = SendMessageCallbackBox(completion)
         let scoped = securityScopedURL?.startAccessingSecurityScopedResource() ?? false
-        DispatchQueue.global(qos: .userInitiated).async {
+        Task.detached(priority: .userInitiated) {
             defer { if scoped { securityScopedURL?.stopAccessingSecurityScopedResource() } }
-            let process = DesktopBridgeRunner.makeProcess(nodePath: nodePath, paths: paths)
-            process.environment = environment ?? Self.bridgeEnvironment()
-            process.arguments = [paths.runMjs] + arguments
-            let output = DesktopBridgeRunner.outputPipe()
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
             var succeeded = false
             var messageID: String?
             do {
-                try DesktopBridgeRunner.start(process)
-                let data = DesktopBridgeRunner.read(output)
-                DesktopBridgeRunner.wait(process)
-                if DesktopBridgeRunner.status(process) == 0,
-                    let response = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                let data = try await self.backend.run(command, arguments, files: files, environment: environment)
+                if let response = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                     response["sent"] as? Bool == true
                 {
                     succeeded = true
                     messageID = response["messageId"] as? String
                 }
+            } catch YomiBackendError.unavailable {
+                DispatchQueue.main.async {
+                    self.isSendingReply = false
+                    callback.call(false, nil)
+                }
+                return
             } catch {}
             let result = succeeded
             let deliveredMessageID = messageID
@@ -150,7 +128,8 @@ extension AppState {
         }
         sendLineCommand(
             chatId: chatId,
-            arguments: ["send-sticker", chatId, sticker.stickerId, sticker.packageId, package.version],
+            command: "send-sticker",
+            arguments: [chatId, sticker.stickerId, sticker.packageId, package.version],
             failureMessage: i18n.t("sticker_send_failed"),
             completion: completion)
     }
@@ -166,13 +145,14 @@ extension AppState {
             completion(false, nil)
             return
         }
-        var environment = Self.bridgeEnvironment()
+        var environment: [String: String] = [:]
         if let data = try? JSONEncoder().encode(mentions) {
             environment["YOMI_MENTIONS_JSON"] = String(decoding: data, as: UTF8.self)
         }
         sendLineCommand(
             chatId: chatId,
-            arguments: ["send-message", chatId, trimmed],
+            command: "send-message",
+            arguments: [chatId, trimmed],
             environment: environment,
             failureMessage: i18n.t("message_send_failed_retry"),
             recordReply: true,
@@ -186,7 +166,9 @@ extension AppState {
     ) {
         sendLineCommand(
             chatId: chatId,
-            arguments: ["send-image", chatId, fileURL.path],
+            command: "send-image",
+            arguments: [chatId, "@file"],
+            files: [fileURL],
             failureMessage: i18n.t("image_send_failed"),
             completion: completion)
     }
@@ -198,7 +180,9 @@ extension AppState {
     ) {
         sendLineCommand(
             chatId: chatId,
-            arguments: ["send-file", chatId, fileURL.path],
+            command: "send-file",
+            arguments: [chatId, "@file"],
+            files: [fileURL],
             securityScopedURL: fileURL,
             failureMessage: i18n.t("file_send_failed"),
             completion: completion)

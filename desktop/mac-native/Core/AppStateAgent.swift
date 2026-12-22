@@ -214,133 +214,122 @@ extension AppState {
         return nil
     }
 
-    private func fetchLineChatContext() -> String {
-        guard let nodePath = YomiPathResolver.findNodePath(),
-            let paths = YomiPathResolver.findRunMjs()
-        else {
-            return ""
+    private func fetchLineChatContext() async -> String {
+        guard let data = try? await backend.runAllowingFailure("summary") else { return "" }
+        return Self.summaryText(data)
+    }
+
+    /// Drops runtime diagnostic lines and keeps the formatted summary.
+    private static func summaryText(_ data: Data) -> String {
+        let raw = String(data: data, encoding: .utf8) ?? ""
+        let lines = raw.components(separatedBy: "\n")
+        let contentLines = lines.filter { line in
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            return !trimmed.starts(with: "[LINE]") && !trimmed.starts(with: "[AUTH]") && !trimmed.starts(with: "[E2EE]")
+                && !trimmed.starts(with: "[DEBUG]")
         }
-        let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
-        let process = Process()
-        process.launchPath = nodePath
-        process.currentDirectoryPath = paths.projectDir
-        process.arguments = [paths.runMjs, "summary"]
-        var env = ProcessInfo.processInfo.environment
-        env["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
-        process.environment = env
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = FileHandle.nullDevice
-        do {
-            try process.run()
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
-            process.waitUntilExit()
-            let raw = String(data: data, encoding: .utf8) ?? ""
-            let lines = raw.components(separatedBy: "\n")
-            let contentLines = lines.filter { line in
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                return !trimmed.starts(with: "[LINE]") && !trimmed.starts(with: "[AUTH]") && !trimmed.starts(with: "[E2EE]")
-                    && !trimmed.starts(with: "[DEBUG]")
-            }
-            return contentLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-        } catch {
-            return ""
-        }
+        return contentLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private func callLocalCliAi(provider: AiProviderType, prompt: String, toolAction: String) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            let lineContext = self.fetchLineChatContext()
-            let i18n = I18n.shared
-            let contextSection = lineContext.isEmpty ? "" : i18n.f("agent_prompt_line_context", lineContext)
-            let userPrompt = i18n.f(
-                "agent_prompt_local_cli", self.displayName.isEmpty ? "LINE User" : self.displayName, self.mid, contextSection, prompt)
-
-            var candidates: [(name: String, args: [String])] = []
-
-            if provider == .autoDetect {
-                if self.findCliBinary(named: "agy") != nil {
-                    candidates.append(("agy", ["-p", userPrompt]))
-                }
-                if self.findCliBinary(named: "claude") != nil {
-                    candidates.append(("claude", ["-p", userPrompt]))
-                }
-                if self.findCliBinary(named: "codex") != nil {
-                    candidates.append(("codex", ["exec", userPrompt]))
-                }
-                if self.findCliBinary(named: "opencode") != nil {
-                    candidates.append(("opencode", ["run", userPrompt]))
-                }
-                if self.findCliBinary(named: "ollama") != nil {
-                    candidates.append(("ollama", ["run", "llama3.2", userPrompt]))
-                }
-            } else {
-                switch provider {
-                case .antigravityCli:
-                    candidates.append(("agy", ["-p", userPrompt]))
-                case .claudeCli:
-                    candidates.append(("claude", ["-p", userPrompt]))
-                case .codexCli:
-                    candidates.append(("codex", ["exec", userPrompt]))
-                case .opencodeCli:
-                    candidates.append(("opencode", ["run", userPrompt]))
-                case .ollamaLocal:
-                    candidates.append(("ollama", ["run", "llama3.2", userPrompt]))
-                default:
-                    break
-                }
+        Task.detached(priority: .userInitiated) {
+            let lineContext = await self.fetchLineChatContext()
+            DispatchQueue.global(qos: .userInitiated).async {
+                self.askLocalCliAi(provider: provider, prompt: prompt, toolAction: toolAction, lineContext: lineContext)
             }
+        }
+    }
 
-            for candidate in candidates {
-                if let binPath = self.findCliBinary(named: candidate.name) {
-                    let proc = Process()
-                    proc.executableURL = URL(fileURLWithPath: binPath)
-                    proc.arguments = candidate.args
+    private func askLocalCliAi(provider: AiProviderType, prompt: String, toolAction: String, lineContext: String) {
+        let i18n = I18n.shared
+        let contextSection = lineContext.isEmpty ? "" : i18n.f("agent_prompt_line_context", lineContext)
+        let userPrompt = i18n.f(
+            "agent_prompt_local_cli", self.displayName.isEmpty ? "LINE User" : self.displayName, self.mid, contextSection, prompt)
 
-                    var env = ProcessInfo.processInfo.environment
-                    let home = NSHomeDirectory()
-                    env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(home)/.local/bin:\(home)/.opencode/bin:" + (env["PATH"] ?? "")
-                    proc.environment = env
+        var candidates: [(name: String, args: [String])] = []
 
-                    let pipe = Pipe()
-                    proc.standardOutput = pipe
-                    proc.standardError = pipe
-                    proc.standardInput = FileHandle.nullDevice
+        if provider == .autoDetect {
+            if self.findCliBinary(named: "agy") != nil {
+                candidates.append(("agy", ["-p", userPrompt]))
+            }
+            if self.findCliBinary(named: "claude") != nil {
+                candidates.append(("claude", ["-p", userPrompt]))
+            }
+            if self.findCliBinary(named: "codex") != nil {
+                candidates.append(("codex", ["exec", userPrompt]))
+            }
+            if self.findCliBinary(named: "opencode") != nil {
+                candidates.append(("opencode", ["run", userPrompt]))
+            }
+            if self.findCliBinary(named: "ollama") != nil {
+                candidates.append(("ollama", ["run", "llama3.2", userPrompt]))
+            }
+        } else {
+            switch provider {
+            case .antigravityCli:
+                candidates.append(("agy", ["-p", userPrompt]))
+            case .claudeCli:
+                candidates.append(("claude", ["-p", userPrompt]))
+            case .codexCli:
+                candidates.append(("codex", ["exec", userPrompt]))
+            case .opencodeCli:
+                candidates.append(("opencode", ["run", userPrompt]))
+            case .ollamaLocal:
+                candidates.append(("ollama", ["run", "llama3.2", userPrompt]))
+            default:
+                break
+            }
+        }
 
-                    do {
-                        try proc.run()
-                        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                        proc.waitUntilExit()
+        for candidate in candidates {
+            if let binPath = self.findCliBinary(named: candidate.name) {
+                let proc = Process()
+                proc.executableURL = URL(fileURLWithPath: binPath)
+                proc.arguments = candidate.args
 
-                        var output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                        output = output.replacingOccurrences(of: #"\x1B\[[0-9;]*[a-zA-Z]"#, with: "", options: .regularExpression)
+                var env = ProcessInfo.processInfo.environment
+                let home = NSHomeDirectory()
+                env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(home)/.local/bin:\(home)/.opencode/bin:" + (env["PATH"] ?? "")
+                proc.environment = env
 
-                        if proc.terminationStatus == 0 && !output.isEmpty && !output.contains("Failed to authenticate")
-                            && !output.contains("OAuth session expired")
-                        {
-                            let finalOutput = output
-                            DispatchQueue.main.async {
-                                self.isAiThinking = false
-                                self.chatMessages.append(ChatMessageItem(isUser: false, text: finalOutput, toolCall: toolAction))
-                            }
-                            return
+                let pipe = Pipe()
+                proc.standardOutput = pipe
+                proc.standardError = pipe
+                proc.standardInput = FileHandle.nullDevice
+
+                do {
+                    try proc.run()
+                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                    proc.waitUntilExit()
+
+                    var output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    output = output.replacingOccurrences(of: #"\x1B\[[0-9;]*[a-zA-Z]"#, with: "", options: .regularExpression)
+
+                    if proc.terminationStatus == 0 && !output.isEmpty && !output.contains("Failed to authenticate")
+                        && !output.contains("OAuth session expired")
+                    {
+                        let finalOutput = output
+                        DispatchQueue.main.async {
+                            self.isAiThinking = false
+                            self.chatMessages.append(ChatMessageItem(isUser: false, text: finalOutput, toolCall: toolAction))
                         }
-                    } catch {
-                        continue
+                        return
                     }
+                } catch {
+                    continue
                 }
             }
+        }
 
-            DispatchQueue.main.async {
-                self.isAiThinking = false
-                if !lineContext.isEmpty {
-                    self.chatMessages.append(
-                        ChatMessageItem(isUser: false, text: i18n.t("agent_local_line_record") + lineContext, toolCall: toolAction))
-                } else {
-                    self.chatMessages.append(
-                        ChatMessageItem(
-                            isUser: false, text: i18n.t("agent_local_cli_unavailable"), toolCall: toolAction))
-                }
+        DispatchQueue.main.async {
+            self.isAiThinking = false
+            if !lineContext.isEmpty {
+                self.chatMessages.append(
+                    ChatMessageItem(isUser: false, text: i18n.t("agent_local_line_record") + lineContext, toolCall: toolAction))
+            } else {
+                self.chatMessages.append(
+                    ChatMessageItem(
+                        isUser: false, text: i18n.t("agent_local_cli_unavailable"), toolCall: toolAction))
             }
         }
     }
@@ -358,63 +347,9 @@ extension AppState {
             return
         }
 
-        let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
-        guard let nodePath = YomiPathResolver.findNodePath() else {
-            self.chatMessages.append(
-                ChatMessageItem(
-                    isUser: false,
-                    text: self.i18n.t("agent_node_missing"),
-                    toolCall: toolAction
-                )
-            )
-            self.isAiThinking = false
-            return
-        }
-
-        guard let paths = YomiPathResolver.findRunMjs() else {
-            self.chatMessages.append(
-                ChatMessageItem(
-                    isUser: false,
-                    text: self.i18n.t("agent_run_mjs_missing"),
-                    toolCall: toolAction
-                )
-            )
-            self.isAiThinking = false
-            return
-        }
-
-        let projectDir = paths.projectDir
-        let runMjs = paths.runMjs
-
-        DispatchQueue.global(qos: .userInitiated).async {
-            let process = Process()
-            process.launchPath = nodePath
-            process.currentDirectoryPath = projectDir
-            process.arguments = [runMjs, "summary"]
-
-            var env = ProcessInfo.processInfo.environment
-            env["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
-            process.environment = env
-
-            let pipe = Pipe()
-            process.standardOutput = pipe
-            process.standardError = pipe
-
+        Task.detached(priority: .userInitiated) {
             do {
-                try process.run()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-
-                let raw = String(data: data, encoding: .utf8) ?? ""
-                // Filter out runtime diagnostic logs, keep formatted summary
-                let lines = raw.components(separatedBy: "\n")
-                let contentLines = lines.filter { line in
-                    let trimmed = line.trimmingCharacters(in: .whitespaces)
-                    return !trimmed.starts(with: "[LINE]") && !trimmed.starts(with: "[AUTH]") && !trimmed.starts(with: "[E2EE]")
-                        && !trimmed.starts(with: "[DEBUG]")
-                }
-                let cleanOutput = contentLines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-
+                let cleanOutput = Self.summaryText(try await self.backend.runAllowingFailure("summary"))
                 DispatchQueue.main.async {
                     self.isAiThinking = false
                     if !cleanOutput.isEmpty {
@@ -423,6 +358,12 @@ extension AppState {
                         self.chatMessages.append(
                             ChatMessageItem(isUser: false, text: self.i18n.t("agent_no_recent_messages"), toolCall: toolAction))
                     }
+                }
+            } catch YomiBackendError.unavailable {
+                DispatchQueue.main.async {
+                    self.chatMessages.append(
+                        ChatMessageItem(isUser: false, text: self.i18n.t("agent_node_missing"), toolCall: toolAction))
+                    self.isAiThinking = false
                 }
             } catch {
                 DispatchQueue.main.async {

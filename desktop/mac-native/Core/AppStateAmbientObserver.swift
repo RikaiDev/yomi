@@ -21,10 +21,7 @@ extension AppState {
             ambientRefreshQueued = true
             return
         }
-        guard isConnected,
-            let nodePath = YomiPathResolver.findNodePath(),
-            let paths = YomiPathResolver.findRunMjs()
-        else {
+        guard isConnected else {
             finishAmbientRefresh(succeeded: false)
             return
         }
@@ -68,23 +65,16 @@ extension AppState {
                 self.finishAmbientRefresh(succeeded: true)
             }
         }
-        DispatchQueue.global(qos: .utility).async {
-            let process = DesktopBridgeRunner.makeProcess(nodePath: nodePath, paths: paths)
-            process.arguments = [paths.runMjs, "ambient-observe", String(Int(overlapStart))]
-            let output = DesktopBridgeRunner.outputPipe()
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
+        Task.detached(priority: .utility) {
             do {
-                try DesktopBridgeRunner.start(process)
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60) {
-                    if DesktopBridgeRunner.isRunning(process) { DesktopBridgeRunner.terminate(process) }
-                }
-                let data = DesktopBridgeRunner.read(output)
-                DesktopBridgeRunner.wait(process)
-                let snapshot =
-                    DesktopBridgeRunner.status(process) == 0
-                    ? AmbientObservationStore.decodeBridge(data) : nil
+                let data = try await self.backend.run("ambient-observe", [String(Int(overlapStart))], timeout: 60)
+                let snapshot = AmbientObservationStore.decodeBridge(data)
                 DispatchQueue.main.async { callback.call(snapshot) }
+            } catch YomiBackendError.unavailable {
+                DispatchQueue.main.async {
+                    self.isAmbientObserverRunning = false
+                    self.finishAmbientRefresh(succeeded: false)
+                }
             } catch {
                 DispatchQueue.main.async { callback.call(nil) }
             }
@@ -212,24 +202,7 @@ extension AppState {
         {
             image = NSImage(data: data)
         } else {
-            guard let nodePath = YomiPathResolver.findNodePath(),
-                let paths = YomiPathResolver.findRunMjs()
-            else { return nil }
-            let process = DesktopBridgeRunner.makeProcess(nodePath: nodePath, paths: paths)
-            process.arguments = [paths.runMjs, "media-preview", chatId, messageId, "--file-output"]
-            let output = DesktopBridgeRunner.outputPipe()
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
-            do { try DesktopBridgeRunner.start(process) } catch { return nil }
-            let data = DesktopBridgeRunner.read(output)
-            DesktopBridgeRunner.wait(process)
-            guard DesktopBridgeRunner.status(process) == 0,
-                let payload = try? JSONDecoder().decode(MediaPreviewPayload.self, from: data),
-                let filePath = payload.filePath
-            else { return nil }
-            image = NSImage(contentsOfFile: filePath)
-            try? FileManager.default.removeItem(
-                at: URL(fileURLWithPath: filePath).deletingLastPathComponent())
+            image = fetchObservationMedia(chatId: chatId, messageId: messageId).flatMap(NSImage.init(data:))
         }
         guard let image,
             let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
@@ -241,4 +214,21 @@ extension AppState {
         do { try VNImageRequestHandler(cgImage: cgImage).perform([request]) } catch { return nil }
         return (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
     }
+
+    /// OCR runs one image at a time on `ambientObserverOCRQueue`; that serial
+    /// queue (not a Swift concurrency thread) waits here for the backend.
+    private nonisolated func fetchObservationMedia(chatId: String, messageId: String) -> Data? {
+        let result = ObservationMediaResult()
+        let done = DispatchSemaphore(value: 0)
+        Task.detached(priority: .utility) {
+            result.data = try? await AppState.backend.media(chatId: chatId, messageId: messageId, original: false).data
+            done.signal()
+        }
+        done.wait()
+        return result.data
+    }
+}
+
+private final class ObservationMediaResult: @unchecked Sendable {
+    var data: Data?
 }

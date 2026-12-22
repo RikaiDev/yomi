@@ -26,26 +26,13 @@ extension AppState {
         }
         currentBuddyRichMenu = nil
         guard chatId.starts(with: "u"),
-            chats.first(where: { $0.id == chatId })?.isOfficial == true,
-            let nodePath = YomiPathResolver.findNodePath(),
-            let paths = YomiPathResolver.findRunMjs()
+            chats.first(where: { $0.id == chatId })?.isOfficial == true
         else { return }
 
-        DispatchQueue.global(qos: .utility).async {
-            let process = Process()
-            process.launchPath = nodePath
-            process.currentDirectoryPath = paths.projectDir
-            process.environment = Self.bridgeEnvironment()
-            process.arguments = [paths.runMjs, "rich-menu", chatId]
-            let output = Pipe()
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
+        Task.detached(priority: .utility) {
             do {
-                try process.run()
-                let data = output.fileHandleForReading.readDataToEndOfFile()
-                process.waitUntilExit()
-                guard process.terminationStatus == 0,
-                    let raw = String(data: data, encoding: .utf8),
+                let data = try await self.backend.run("rich-menu", [chatId])
+                guard let raw = String(data: data, encoding: .utf8),
                     let start = raw.firstIndex(of: "{"),
                     let json = String(raw[start...]).data(using: .utf8),
                     let menu = try? JSONDecoder().decode(BuddyRichMenu.self, from: json)

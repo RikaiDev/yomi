@@ -15,26 +15,6 @@ private struct DesktopStartupMessagesResponse: Decodable {
     let messages: [String: [LineChatMessage]]
 }
 
-/// Owns the short-lived Node bridge lifecycle. AppState only prepares command
-/// arguments and maps the returned bytes into observable state.
-enum DesktopBridgeRunner {
-    static func makeProcess(nodePath: String, paths: (projectDir: String, runMjs: String)) -> Process {
-        let process = Process()
-        process.launchPath = nodePath
-        process.currentDirectoryPath = paths.projectDir
-        process.environment = AppState.bridgeEnvironment()
-        return process
-    }
-
-    static func outputPipe() -> Pipe { Pipe() }
-    static func start(_ process: Process) throws { try process.run() }
-    static func read(_ pipe: Pipe) -> Data { pipe.fileHandleForReading.readDataToEndOfFile() }
-    static func wait(_ process: Process) { process.waitUntilExit() }
-    static func status(_ process: Process) -> Int32 { process.terminationStatus }
-    static func isRunning(_ process: Process) -> Bool { process.isRunning }
-    static func terminate(_ process: Process) { process.terminate() }
-}
-
 extension AppState {
     func handleLineSessionEnded(reason: String?) {
         // Only a server-confirmed revocation/expiry may erase persisted
@@ -94,22 +74,16 @@ extension AppState {
         chats[index].isMuted = enabled
         DesktopChatSnapshotStore.save(chats)
 
-        guard let nodePath = YomiPathResolver.findNodePath(),
-            let paths = YomiPathResolver.findRunMjs()
-        else { return }
-        DispatchQueue.global(qos: .utility).async {
-            let process = DesktopBridgeRunner.makeProcess(nodePath: nodePath, paths: paths)
-            process.arguments = [paths.runMjs, "set-chat-muted", chatId, enabled ? "true" : "false"]
-            let output = DesktopBridgeRunner.outputPipe()
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
-            do { try DesktopBridgeRunner.start(process) } catch {
-                DispatchQueue.main.async { self.finishLineMute(chatId: chatId, value: previous, succeeded: false) }
+        Task.detached(priority: .utility) {
+            let succeeded: Bool
+            do {
+                _ = try await self.backend.run("set-chat-muted", [chatId, enabled ? "true" : "false"])
+                succeeded = true
+            } catch YomiBackendError.unavailable {
                 return
+            } catch {
+                succeeded = false
             }
-            _ = DesktopBridgeRunner.read(output)
-            DesktopBridgeRunner.wait(process)
-            let succeeded = DesktopBridgeRunner.status(process) == 0
             DispatchQueue.main.async {
                 self.finishLineMute(chatId: chatId, value: succeeded ? enabled : previous, succeeded: succeeded)
             }
@@ -153,32 +127,22 @@ extension AppState {
             DesktopChatSnapshotStore.save(chats)
         }
 
-        guard let nodePath = YomiPathResolver.findNodePath(),
-            let paths = YomiPathResolver.findRunMjs()
-        else { return }
+        var args = [chatId]
+        if let displayedMessageId, !displayedMessageId.isEmpty { args.append(displayedMessageId) }
 
-        DispatchQueue.global(qos: .utility).async {
-            let process = DesktopBridgeRunner.makeProcess(nodePath: nodePath, paths: paths)
-            process.launchPath = nodePath
-            process.currentDirectoryPath = paths.projectDir
-            process.arguments = [paths.runMjs, "mark-read", chatId]
-            if let displayedMessageId, !displayedMessageId.isEmpty {
-                process.arguments?.append(displayedMessageId)
-            }
-            let output = DesktopBridgeRunner.outputPipe()
-            process.standardOutput = output
-            process.standardError = FileHandle.nullDevice
+        Task.detached(priority: .utility) { [args] in
+            let data: Data
             do {
-                try DesktopBridgeRunner.start(process)
-            } catch {
+                data = try await self.backend.run("mark-read", args)
+            } catch YomiBackendError.unavailable {
+                return
+            } catch YomiBackendError.launchFailed {
                 DispatchQueue.main.async { self.refreshInbox(.retry) }
                 return
+            } catch {
+                data = Data()
             }
-            let data = DesktopBridgeRunner.read(output)
-            DesktopBridgeRunner.wait(process)
-            let marked =
-                DesktopBridgeRunner.status(process) == 0
-                && ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["marked"] as? Bool == true
+            let marked = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["marked"] as? Bool == true
             if !marked {
                 // Reconcile the optimistic badge with LINE instead of leaving
                 // a false local read state that reappears on the next launch.
@@ -207,32 +171,13 @@ extension AppState {
             return
         }
 
-        guard let nodePath = YomiPathResolver.findNodePath(),
-            let paths = YomiPathResolver.findRunMjs()
-        else {
-            completion()
-            return
-        }
         let accountId = mid
         let callback = DesktopRefreshCallback { _ in completion() }
 
-        DispatchQueue.global(qos: .utility).async {
-            let process = DesktopBridgeRunner.makeProcess(nodePath: nodePath, paths: paths)
-            process.launchPath = nodePath
-            process.environment = Self.bridgeEnvironment()
-            process.currentDirectoryPath = paths.projectDir
-            process.arguments = [paths.runMjs, "desktop-startup-messages"] + targetIDs
-            let pipe = DesktopBridgeRunner.outputPipe()
-            process.standardOutput = pipe
-            process.standardError = FileHandle.nullDevice
-
+        Task.detached(priority: .utility) { [targetIDs] in
             do {
-                try DesktopBridgeRunner.start(process)
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 60) {
-                    if DesktopBridgeRunner.isRunning(process) { DesktopBridgeRunner.terminate(process) }
-                }
-                let data = DesktopBridgeRunner.read(pipe)
-                DesktopBridgeRunner.wait(process)
+                let data = try await self.backend.runAllowingFailure(
+                    "desktop-startup-messages", targetIDs, timeout: 60)
                 if let jsonStr = String(data: data, encoding: .utf8),
                     let jsonStart = jsonStr.firstIndex(of: "{"),
                     let jsonData = String(jsonStr[jsonStart...]).data(using: .utf8),

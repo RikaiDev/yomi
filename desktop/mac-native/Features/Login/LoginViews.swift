@@ -35,7 +35,8 @@ class LoginViewModel: ObservableObject {
         RegionOption(id: "US", code: "US", prefix: "+1", labelKey: "login_region_us", shortName: "US +1"),
     ]
 
-    private var loginProcess: Process?
+    private var loginCommand: (any YomiStreamingCommand)?
+    private var loginOutputTask: Task<Void, Never>?
     private var countdownTimer: Timer?
     private var remainingPinSeconds = 0
     var onLoginSuccess: (() -> Void)?
@@ -61,50 +62,24 @@ class LoginViewModel: ObservableObject {
             errorMessage = ""
         }
 
-        let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
-        guard let nodePath = YomiPathResolver.findNodePath() else {
-            self.step = .failure(error: I18n.shared.t("login_runtime_missing"))
-            return
-        }
-
-        guard let paths = YomiPathResolver.findRunMjs() else {
-            self.step = .failure(error: I18n.shared.t("login_runtime_missing"))
-            return
-        }
-
-        let projectDir = paths.projectDir
-        let runMjs = paths.runMjs
-
-        let process = Process()
-        process.launchPath = nodePath
-        process.currentDirectoryPath = projectDir
-        process.arguments = [runMjs, "login", "--phone", rawPhone, "--region", selectedRegion]
-
-        var env = ProcessInfo.processInfo.environment
-        env["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (env["PATH"] ?? "")
-        // Match the native desktop bridge: one 0600 user-owned credential
-        // file, not a `security` subprocess that requests Keychain access for
-        // each fresh login process.
-        env["YOMI_NO_KEYCHAIN"] = "1"
-        process.environment = env
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = pipe
-
-        let outHandle = pipe.fileHandleForReading
-        outHandle.readabilityHandler = { [weak self] handle in
-            let data = handle.availableData
-            guard !data.isEmpty, let output = String(data: data, encoding: .utf8) else { return }
-            Task { @MainActor [weak self] in self?.handleOutput(output) }
-        }
-
-        self.loginProcess = process
+        let command: any YomiStreamingCommand
         do {
-            try process.run()
+            command = try AppState.backend.stream("login", ["--phone", rawPhone, "--region", selectedRegion])
+        } catch YomiBackendError.unavailable {
+            self.step = .failure(error: I18n.shared.t("login_runtime_missing"))
+            return
         } catch {
             withAnimation {
                 self.step = .failure(error: I18n.shared.t("login_start_failed"))
+            }
+            return
+        }
+        self.loginCommand = command
+        loginOutputTask?.cancel()
+        loginOutputTask = Task { @MainActor [weak self] in
+            for await data in command.output {
+                guard let output = String(data: data, encoding: .utf8) else { continue }
+                self?.handleOutput(output)
             }
         }
     }
@@ -175,8 +150,10 @@ class LoginViewModel: ObservableObject {
 
     func cancel() {
         stopTimer()
-        loginProcess?.terminate()
-        loginProcess = nil
+        loginCommand?.cancel()
+        loginCommand = nil
+        loginOutputTask?.cancel()
+        loginOutputTask = nil
         step = .inputPhone
     }
 
@@ -187,7 +164,8 @@ class LoginViewModel: ObservableObject {
 
     deinit {
         countdownTimer?.invalidate()
-        loginProcess?.terminate()
+        loginCommand?.cancel()
+        loginOutputTask?.cancel()
     }
 }
 
