@@ -3,8 +3,16 @@
  * Ensures the agent skill definition never drifts from registered tools in TOOLS.
  */
 
-import { describe, expect, test } from 'bun:test'
-import { getClientTargets, getYomiMcpDefinition } from './integrator.js'
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  type ClientTarget,
+  getClientTargets,
+  getYomiMcpDefinition,
+  integrateClient,
+} from './integrator.js'
 import { TOOLS } from './tools.js'
 
 describe('MCP Integrator', () => {
@@ -90,5 +98,83 @@ describe('MCP Integrator', () => {
     expect(skillContent).toContain(
       'Start the server yourself only when they are absent',
     )
+  })
+})
+
+describe("Writing another tool's settings", () => {
+  let dir = ''
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'yomi-integrator-'))
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  const target = (
+    file: string,
+    configType: ClientTarget['configType'],
+  ): ClientTarget => ({
+    id: 'sample',
+    name: 'Sample',
+    configPath: join(dir, file),
+    configType,
+  })
+
+  test('leaves a JSON file it cannot read exactly as it was', () => {
+    for (const broken of [
+      '{ "theme": "dark", // note\n }',
+      '[]',
+      '{"mcpServers": []}',
+    ]) {
+      const client = target('broken.json', 'mcpServers')
+      writeFileSync(client.configPath, broken)
+      expect(integrateClient(client).success).toBe(false)
+      expect(readFileSync(client.configPath, 'utf8')).toBe(broken)
+    }
+  })
+
+  test('keeps the other settings and servers in a JSON file', () => {
+    const client = target('ok.json', 'mcpServers')
+    writeFileSync(
+      client.configPath,
+      JSON.stringify({
+        theme: 'dark',
+        mcpServers: { other: { command: 'x' } },
+      }),
+    )
+    expect(integrateClient(client).success).toBe(true)
+    const saved = JSON.parse(readFileSync(client.configPath, 'utf8'))
+    expect(saved.theme).toBe('dark')
+    expect(Object.keys(saved.mcpServers)).toEqual(['other', 'yomi'])
+  })
+
+  test('Codex reads config.toml, so that is the file to write', () => {
+    const codex = getClientTargets().find((t) => t.id === 'codex-desktop')
+    expect(codex?.configPath.endsWith(join('.codex', 'config.toml'))).toBe(true)
+    expect(codex?.configType).toBe('codexToml')
+  })
+
+  test('adds one Yomi table to TOML and keeps every line already there', () => {
+    const client = target('config.toml', 'codexToml')
+    const original =
+      '# my notes\nmodel = "x"\n\n[mcp_servers.other]\ncommand = "y"\n'
+    writeFileSync(client.configPath, original)
+    expect(integrateClient(client).success).toBe(true)
+    const saved = readFileSync(client.configPath, 'utf8')
+    expect(saved.startsWith(original)).toBe(true)
+    expect(saved).toContain('[mcp_servers.yomi]')
+
+    expect(integrateClient(client).success).toBe(true)
+    expect(readFileSync(client.configPath, 'utf8')).toBe(saved)
+  })
+
+  test('leaves TOML it cannot extend exactly as it was', () => {
+    for (const text of [
+      'model = \n',
+      'mcp_servers = { other = { command = "y" } }\n',
+    ]) {
+      const client = target('config.toml', 'codexToml')
+      writeFileSync(client.configPath, text)
+      expect(integrateClient(client).success).toBe(false)
+      expect(readFileSync(client.configPath, 'utf8')).toBe(text)
+    }
   })
 })

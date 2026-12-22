@@ -106,6 +106,7 @@ switch (cmd) {
       if (matched) {
         const res = integrateClient(matched);
         console.log(JSON.stringify(res));
+        if (!res.success) process.exit(1);
       } else {
         console.error(`Target client "${targetArg}" not recognized.`);
         process.exit(1);
@@ -113,6 +114,7 @@ switch (cmd) {
     } else {
       const report = integrateAllClients();
       console.log(JSON.stringify(report));
+      if (report.results.some(r => !r.success)) process.exit(1);
     }
     process.exit(0);
   }

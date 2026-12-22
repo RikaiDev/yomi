@@ -79,6 +79,7 @@
     "@toon-format/toon": "^2.3.1",
     "curve25519-js": "^0.0.4",
     "qrcode": "^1.5.4",
+    "smol-toml": "^1.9.1",
     "tweetnacl": "^1.0.3"
   },
   "devDependencies": {

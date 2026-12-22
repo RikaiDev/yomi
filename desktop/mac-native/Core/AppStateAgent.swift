@@ -49,7 +49,9 @@ extension AppState {
 
             do {
                 try process.run()
+                let output = pipe.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
+                let unchanged = Self.toolsNotIntegrated(in: output)
 
                 DispatchQueue.main.async {
                     self.isIntegrating = false
@@ -59,6 +61,8 @@ extension AppState {
                             body: self.i18n.t("integrations_done")
                         )
                         callback.call(true, self.i18n.t("integrations_done"))
+                    } else if !unchanged.isEmpty {
+                        callback.call(false, self.i18n.f("integrations_unchanged", unchanged.joined(separator: ", ")))
                     } else {
                         callback.call(false, self.i18n.f("integrations_failed", Int(process.terminationStatus)))
                     }
@@ -70,6 +74,13 @@ extension AppState {
                 }
             }
         }
+    }
+
+    /// Names of the tools whose settings file was left alone, from the setup report.
+    nonisolated static func toolsNotIntegrated(in output: Data) -> [String] {
+        let report = (try? JSONSerialization.jsonObject(with: output)) as? [String: Any]
+        let results = report?["results"] as? [[String: Any]] ?? []
+        return results.filter { ($0["success"] as? Bool) == false }.compactMap { $0["name"] as? String }
     }
 
     func copyMcpConfigSnippet() {

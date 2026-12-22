@@ -6,12 +6,13 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { parse as parseToml } from 'smol-toml'
 
 export interface ClientTarget {
   id: string
   name: string
   configPath: string
-  configType: 'mcpServers' | 'experimentalMcp' | 'custom'
+  configType: 'mcpServers' | 'codexToml'
   requiresApp?: string
 }
 
@@ -34,8 +35,8 @@ export function getClientTargets(): ClientTarget[] {
     {
       id: 'codex-desktop',
       name: 'Codex Desktop & CLI',
-      configPath: join(home, '.codex', 'mcp.json'),
-      configType: 'mcpServers',
+      configPath: join(home, '.codex', 'config.toml'),
+      configType: 'codexToml',
     },
     {
       id: 'cursor',
@@ -182,6 +183,74 @@ You have real-time access to the user's LINE account through the Yomi Letter-Sea
   return { success: true, path: installedPath }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/**
+ * Adds Yomi to a JSON settings file. The file belongs to another tool and
+ * holds more than its servers, so content that cannot be read is an error and
+ * never a reason to start again from an empty file.
+ */
+function addToJsonConfig(current: string): string {
+  let config: unknown = {}
+  if (current.trim() !== '') {
+    try {
+      config = JSON.parse(current)
+    } catch {
+      throw new Error(
+        'its settings file is not valid JSON; nothing was changed',
+      )
+    }
+  }
+  const servers = isRecord(config) ? (config.mcpServers ?? {}) : undefined
+  if (!isRecord(config) || !isRecord(servers)) {
+    throw new Error(
+      'its settings file has an unexpected shape; nothing was changed',
+    )
+  }
+  config.mcpServers = { ...servers, yomi: getYomiMcpDefinition() }
+  return JSON.stringify(config, null, 2)
+}
+
+/**
+ * Adds Yomi to the TOML file Codex reads. The table goes at the end, so the
+ * person's own comments, order and formatting stay as they are. A Yomi entry
+ * that is already there is kept.
+ */
+function addToCodexToml(current: string): string {
+  let parsed: unknown
+  try {
+    parsed = parseToml(current)
+  } catch {
+    throw new Error('its settings file is not valid TOML; nothing was changed')
+  }
+  const servers = isRecord(parsed) ? parsed.mcp_servers : undefined
+  if (isRecord(servers) && 'yomi' in servers) return current
+
+  const { command, args, env } = getYomiMcpDefinition()
+  const quote = (text: string) => JSON.stringify(text)
+  const table = [
+    '[mcp_servers.yomi]',
+    `command = ${quote(command)}`,
+    `args = [${args.map(quote).join(', ')}]`,
+    '',
+    '[mcp_servers.yomi.env]',
+    ...Object.entries(env).map(([key, value]) => `${key} = ${quote(value)}`),
+    '',
+  ].join('\n')
+  const next =
+    current.trim() === '' ? table : `${current.trimEnd()}\n\n${table}`
+  try {
+    parseToml(next)
+  } catch {
+    throw new Error(
+      'its settings file has an unexpected shape; nothing was changed',
+    )
+  }
+  return next
+}
+
 export function integrateClient(target: ClientTarget): {
   success: boolean
   message: string
@@ -193,25 +262,16 @@ export function integrateClient(target: ClientTarget): {
       mkdirSync(dir, { recursive: true, mode: 0o755 })
     }
 
-    let config: any = {}
-    if (existsSync(target.configPath)) {
-      try {
-        const raw = readFileSync(target.configPath, 'utf8')
-        config = JSON.parse(raw)
-      } catch {
-        config = {}
-      }
+    const current = existsSync(target.configPath)
+      ? readFileSync(target.configPath, 'utf8')
+      : ''
+    const next =
+      target.configType === 'codexToml'
+        ? addToCodexToml(current)
+        : addToJsonConfig(current)
+    if (next !== current) {
+      writeFileSync(target.configPath, next, { mode: 0o600 })
     }
-
-    if (!config.mcpServers || typeof config.mcpServers !== 'object') {
-      config.mcpServers = {}
-    }
-
-    config.mcpServers.yomi = getYomiMcpDefinition()
-
-    writeFileSync(target.configPath, JSON.stringify(config, null, 2), {
-      mode: 0o600,
-    })
 
     return {
       success: true,
