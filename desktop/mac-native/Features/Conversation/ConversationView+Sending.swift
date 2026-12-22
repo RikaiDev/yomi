@@ -10,7 +10,7 @@ extension ConversationDetailView {
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         panel.allowedContentTypes = [.item]
-        panel.prompt = "選擇"
+        panel.prompt = state.i18n.t("choose")
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
             stage(url: url)

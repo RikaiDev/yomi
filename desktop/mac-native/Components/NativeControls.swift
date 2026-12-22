@@ -131,7 +131,7 @@ struct LocalAiEngineSelectorView: View {
                                         .foregroundColor(isSelected ? EnterpriseTheme.selectedText : .secondary)
 
                                     if provider == .autoDetect {
-                                        Text("智能自適應")
+                                        Text(state.i18n.t("provider_auto_badge"))
                                             .font(.system(size: 9.5, weight: .bold))
                                             .foregroundColor(.white)
                                             .padding(.horizontal, 5)

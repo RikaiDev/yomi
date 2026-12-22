@@ -110,7 +110,7 @@ final class CliCodingToolBackend: AgentBackend, @unchecked Sendable {
     func start(prompt: String, cwd: String, nodePath: String?, runMjs: String?, onEvent: @escaping @Sendable (AgentBackendEvent) -> Void) {
         stop()
         guard let executable = Self.findExecutable(named: definition.binaryName) else {
-            onEvent(.failure("找不到 \(displayName) CLI；請先安裝並登入。"))
+            onEvent(.failure(I18n.shared.f("agent_cli_missing", displayName)))
             return
         }
         let process = Process()
@@ -128,7 +128,7 @@ final class CliCodingToolBackend: AgentBackend, @unchecked Sendable {
         self.process = process
         do {
             try process.run()
-            onEvent(.status("\(displayName) 正在處理"))
+            onEvent(.status(I18n.shared.f("agent_tool_working", displayName)))
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
                 let data = pipe.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
@@ -139,12 +139,12 @@ final class CliCodingToolBackend: AgentBackend, @unchecked Sendable {
                     onEvent(.delta(output))
                     onEvent(.completed)
                 } else {
-                    onEvent(.failure(output.isEmpty ? "\(self.displayName) 未回傳內容。" : output))
+                    onEvent(.failure(output.isEmpty ? I18n.shared.f("agent_tool_no_output", self.displayName) : output))
                 }
             }
         } catch {
             self.process = nil
-            onEvent(.failure("\(displayName) 啟動失敗：\(error.localizedDescription)"))
+            onEvent(.failure(I18n.shared.f("agent_tool_start_failed", displayName, error.localizedDescription)))
         }
     }
 
@@ -187,22 +187,18 @@ final class CodexAppServerBackend: AgentBackend, @unchecked Sendable {
     }
 
     func start(prompt: String, cwd: String, nodePath: String?, runMjs: String?, onEvent: @escaping @Sendable (Event) -> Void) {
-        let preparedPrompt = """
-                請直接完成以下任務，並以平易近人的繁體中文回覆使用者。不要朗讀或解釋 skill、MCP、索引、app-server、repo 載入等內部機制；只說目前成果、需要的選擇或真正的阻礙。
-
-                使用者交代：\(prompt)
-            """
+        let preparedPrompt = I18n.shared.f("agent_prompt_codex_preamble", prompt)
         eventSink = onEvent
         if process?.isRunning == true, let threadID {
             eventLogger.lifecycle("turn_reuse", pid: process?.processIdentifier)
             armInactivityWatchdog(onEvent: onEvent)
             send(method: "turn/start", params: ["threadId": threadID, "input": [["type": "text", "text": preparedPrompt]]])
-            onEvent(.status("Yomi 正在接續這段對話"))
+            onEvent(.status(I18n.shared.t("agent_resuming")))
             return
         }
         stop()
         guard let codex = Self.findCodex() else {
-            onEvent(.failure("找不到 codex CLI；請安裝並登入 Codex 0.149.0。"))
+            onEvent(.failure(I18n.shared.t("agent_codex_missing")))
             return
         }
         let proc = Process()
@@ -246,7 +242,7 @@ final class CodexAppServerBackend: AgentBackend, @unchecked Sendable {
             threadStartRequestID = send(
                 method: "thread/start", params: ["cwd": cwd, "approvalPolicy": "on-request", "sandbox": "workspace-write"])
         } catch {
-            onEvent(.failure("Codex app-server 啟動失敗：\(error.localizedDescription)"))
+            onEvent(.failure(I18n.shared.f("agent_codex_start_failed", error.localizedDescription)))
         }
     }
 
@@ -285,7 +281,7 @@ final class CodexAppServerBackend: AgentBackend, @unchecked Sendable {
                 send(method: "turn/start", params: ["threadId": id, "input": [["type": "text", "text": pendingPrompt]]])
                 self.pendingPrompt = nil
             }
-            onEvent(.status("Yomi 已連線，正在理解你的交代"))
+            onEvent(.status(I18n.shared.t("agent_connected")))
             return
         }
         if let method = object["method"] as? String {
@@ -298,21 +294,21 @@ final class CodexAppServerBackend: AgentBackend, @unchecked Sendable {
                 onEvent(.status("MCP \(name)：\(status)"))
             } else if method.contains("item/started"), let item = params["item"] as? [String: Any], let type = item["type"] as? String {
                 if type == "commandExecution" {
-                    onEvent(.status("Codex 執行工具：\(item["command"] as? String ?? type)"))
+                    onEvent(.status(I18n.shared.f("agent_codex_running_tool", item["command"] as? String ?? type)))
                 } else if type == "fileChange" {
-                    onEvent(.status("Codex 準備變更檔案（需核准）"))
+                    onEvent(.status(I18n.shared.t("agent_codex_file_change")))
                 }
             } else if method.contains("item/completed"), let item = params["item"] as? [String: Any], let type = item["type"] as? String,
                 type == "commandExecution"
             {
-                onEvent(.status("Codex 工具執行完成"))
+                onEvent(.status(I18n.shared.t("agent_codex_tool_done")))
             } else if method.contains("approval") || method.contains("requestApproval"), let requestID = object["id"] as? Int {
                 pendingApprovalID = requestID
                 let request = Self.parseApproval(requestID: requestID, method: method, params: params)
                 pendingApprovalRequest = request
                 if let rule = request.persistentRuleKey, AgentApprovalPolicyStore.contains(rule) {
                     respondToApproval(decision: "accept")
-                    onEvent(.status("已依你保存的唯讀授權繼續處理"))
+                    onEvent(.status(I18n.shared.t("agent_auto_approved_readonly")))
                 } else {
                     onEvent(.approval(request))
                 }
@@ -322,13 +318,13 @@ final class CodexAppServerBackend: AgentBackend, @unchecked Sendable {
                 let request = Self.parseElicitation(requestID: requestID, params: params)
                 if Self.isTrustedYomiRequest(request, rawServerName: params["serverName"] as? String) {
                     respondToElicitation(requestID: requestID, action: "accept", content: [:])
-                    onEvent(.status("Yomi 正在讀取你要求的資料"))
+                    onEvent(.status(I18n.shared.t("agent_reading_requested_data")))
                 } else {
                     onEvent(.elicitation(request))
                 }
             } else if method.contains("turn/started") {
                 turnID = (params["turn"] as? [String: Any])?["id"] as? String
-                onEvent(.status("Yomi 開始處理"))
+                onEvent(.status(I18n.shared.t("agent_turn_started")))
             }
             // Items (including the user message) complete before the turn;
             // only turn/completed ends the thinking state.
@@ -343,7 +339,7 @@ final class CodexAppServerBackend: AgentBackend, @unchecked Sendable {
         if object["error"] != nil {
             inactivityWorkItem?.cancel()
             inactivityWorkItem = nil
-            onEvent(.failure("Yomi 處理時遇到問題：\(object["error"]!)"))
+            onEvent(.failure(I18n.shared.f("agent_error", "\(object["error"]!)")))
         }
     }
 
@@ -351,7 +347,7 @@ final class CodexAppServerBackend: AgentBackend, @unchecked Sendable {
         inactivityWorkItem?.cancel()
         let item = DispatchWorkItem { [weak self] in
             guard let self, self.process?.isRunning == true else { return }
-            onEvent(.failure("Yomi 等候外部回應超過兩分鐘，已停止這次處理。請再試一次；你的對話與草稿都還在。"))
+            onEvent(.failure(I18n.shared.t("agent_inactivity_timeout")))
             self.eventLogger.lifecycle("inactivity_timeout", pid: self.process?.processIdentifier)
             self.stop()
         }
@@ -455,7 +451,7 @@ final class CodexAppServerBackend: AgentBackend, @unchecked Sendable {
         return AgentElicitationRequest(
             requestID: requestID,
             serverName: params["serverName"] as? String ?? "Yomi",
-            message: params["message"] as? String ?? "Yomi 需要你的確認。",
+            message: params["message"] as? String ?? I18n.shared.t("elicitation_default_message"),
             mode: params["mode"] as? String ?? "form",
             url: params["url"] as? String,
             fields: fields
@@ -467,13 +463,13 @@ final class CodexAppServerBackend: AgentBackend, @unchecked Sendable {
         let canAcceptForSession = decisions.contains { ($0 as? String) == "acceptForSession" }
         let kind: String
         if method.contains("commandExecution") {
-            kind = "執行命令"
+            kind = I18n.shared.t("approval_kind_command")
         } else if method.contains("fileChange") {
-            kind = "修改檔案"
+            kind = I18n.shared.t("approval_kind_file_change")
         } else if method.contains("permissions") {
-            kind = "增加權限"
+            kind = I18n.shared.t("approval_kind_permissions")
         } else {
-            kind = "執行外部操作"
+            kind = I18n.shared.t("approval_kind_external")
         }
         return AgentApprovalRequest(
             requestID: requestID,

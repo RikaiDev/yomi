@@ -75,7 +75,7 @@ final class CameraCaptureController: NSObject, ObservableObject, AVCapturePhotoC
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 guard granted else {
-                    self.errorMessage = "相機未獲授權，請在系統設定中允許 Yomi 使用相機。"
+                    self.errorMessage = I18n.shared.t("camera_denied")
                     return
                 }
                 self.configure()
@@ -85,7 +85,7 @@ final class CameraCaptureController: NSObject, ObservableObject, AVCapturePhotoC
 
     private func configure() {
         guard let device = AVCaptureDevice.default(for: .video) else {
-            errorMessage = "找不到可用的相機。"
+            errorMessage = I18n.shared.t("camera_unavailable")
             return
         }
         do {
@@ -98,7 +98,7 @@ final class CameraCaptureController: NSObject, ObservableObject, AVCapturePhotoC
             isReady = true
             DispatchQueue.global(qos: .userInitiated).async { self.session.startRunning() }
         } catch {
-            errorMessage = "無法啟動相機。"
+            errorMessage = I18n.shared.t("camera_start_failed")
         }
     }
 
@@ -144,14 +144,15 @@ struct CameraCapturePopover: View {
     @ObservedObject var controller: CameraCaptureController
     let onSend: (Data) -> Void
     let onClose: () -> Void
+    @ObservedObject private var i18n = I18n.shared
 
     var body: some View {
         VStack(spacing: 10) {
             if let data = controller.capturedData, let image = NSImage(data: data) {
                 Image(nsImage: image).resizable().aspectRatio(contentMode: .fit).frame(width: 320, height: 220)
                 HStack {
-                    Button("重拍") { controller.capturedData = nil }
-                    Button("送出圖片") { onSend(data) }.keyboardShortcut(.defaultAction)
+                    Button(i18n.t("camera_retake")) { controller.capturedData = nil }
+                    Button(i18n.t("camera_send_photo")) { onSend(data) }.keyboardShortcut(.defaultAction)
                 }
             } else {
                 CameraPreviewView(controller: controller).frame(width: 320, height: 220)
@@ -159,11 +160,11 @@ struct CameraCapturePopover: View {
                     Text(error).font(.system(size: 13)).foregroundColor(EnterpriseTheme.accent)
                 }
                 HStack {
-                    Button("取消") {
+                    Button(i18n.t("cancel")) {
                         controller.stop()
                         onClose()
                     }
-                    Button("拍攝") { controller.capture() }.disabled(!controller.isReady).keyboardShortcut(.defaultAction)
+                    Button(i18n.t("camera_capture")) { controller.capture() }.disabled(!controller.isReady).keyboardShortcut(.defaultAction)
                 }
             }
         }
@@ -247,7 +248,7 @@ final class VoiceInputController: NSObject, ObservableObject, @unchecked Sendabl
     private func beginRecording() {
         let recognizer = SFSpeechRecognizer(locale: Locale.current) ?? SFSpeechRecognizer(locale: Locale(identifier: "zh-TW"))
         guard let recognizer, recognizer.isAvailable else {
-            status = .failed("語音辨識目前無法使用，請稍後再試。")
+            status = .failed(I18n.shared.t("speech_unavailable"))
             return
         }
         self.recognizer = recognizer
@@ -260,7 +261,7 @@ final class VoiceInputController: NSObject, ObservableObject, @unchecked Sendabl
         inputNode.removeTap(onBus: 0)
         let recordingFormat = inputNode.outputFormat(forBus: 0)
         guard recordingFormat.sampleRate > 0 else {
-            status = .failed("找不到可用的麥克風輸入。")
+            status = .failed(I18n.shared.t("microphone_unavailable"))
             return
         }
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak request] buffer, _ in
@@ -280,7 +281,7 @@ final class VoiceInputController: NSObject, ObservableObject, @unchecked Sendabl
             }
             if error != nil {
                 DispatchQueue.main.async {
-                    if self.status.isRecording { self.status = .failed("語音辨識中斷，請再試一次。") }
+                    if self.status.isRecording { self.status = .failed(I18n.shared.t("speech_interrupted")) }
                     self.stop()
                 }
             }
@@ -289,7 +290,7 @@ final class VoiceInputController: NSObject, ObservableObject, @unchecked Sendabl
             try engine.start()
             status = .recording
         } catch {
-            status = .failed("無法啟動麥克風，請確認系統輸入裝置。")
+            status = .failed(I18n.shared.t("microphone_start_failed"))
             stop()
         }
     }
@@ -319,15 +320,16 @@ struct YomiCommandSurface: View {
     @Binding var prompt: String
     let contextTitle: String
     let onSubmit: () -> Void
+    @ObservedObject private var i18n = I18n.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("問 Yomi")
+            Text(i18n.t("ask_yomi"))
                 .font(.system(size: 15, weight: .semibold))
             HStack(spacing: 6) {
                 Image(systemName: "bubble.left.fill")
                     .foregroundColor(EnterpriseTheme.accent)
-                Text("目前對話：\(contextTitle)")
+                Text(i18n.f("current_chat_named", contextTitle))
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
                 Spacer()
@@ -340,14 +342,14 @@ struct YomiCommandSurface: View {
                 .font(.system(size: 14))
                 .frame(width: 300, height: 90)
                 .overlay(RoundedRectangle(cornerRadius: 7).stroke(EnterpriseTheme.hairline))
-                .accessibilityLabel("交代 Yomi")
+                .accessibilityLabel(i18n.t("yomi_assign"))
             HStack {
-                Text("Yomi 會先說明要做什麼；需要改檔案或建立 issue 時會先詢問你。")
+                Text(i18n.t("yomi_command_note"))
                     .font(.system(size: 11))
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                Button("交給 Yomi", action: onSubmit)
+                Button(i18n.t("hand_to_yomi"), action: onSubmit)
                     .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
                     .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -366,9 +368,9 @@ struct YomiConversationView: View {
         VStack(spacing: 0) {
             HStack(spacing: 7) {
                 Image(systemName: "sparkles").foregroundColor(EnterpriseTheme.accent)
-                Text("正在和 Yomi 對話")
+                Text(state.i18n.t("yomi_talking_title"))
                     .font(.system(size: 14, weight: .semibold))
-                Text("背景：\(contextTitle)")
+                Text(state.i18n.f("yomi_context_named", contextTitle))
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
                 Spacer()
@@ -382,9 +384,9 @@ struct YomiConversationView: View {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         if state.chatMessages.isEmpty {
                             VStack(alignment: .leading, spacing: 7) {
-                                Text("你可以直接交代 Yomi")
+                                Text(state.i18n.t("yomi_empty_title"))
                                     .font(.system(size: 16, weight: .semibold))
-                                Text("例如：整理這個對話的待辦、核對 repo，或準備一則回覆草稿。")
+                                Text(state.i18n.t("yomi_empty_examples"))
                                     .font(.system(size: 13))
                                     .foregroundColor(.secondary)
                             }
@@ -410,7 +412,7 @@ struct YomiConversationView: View {
                         if state.isAiThinking {
                             HStack(spacing: 8) {
                                 ProgressView().controlSize(.small)
-                                Text("Yomi 正在處理…").font(.system(size: 13)).foregroundColor(.secondary)
+                                Text(state.i18n.t("yomi_working")).font(.system(size: 13)).foregroundColor(.secondary)
                             }
                         }
                     }

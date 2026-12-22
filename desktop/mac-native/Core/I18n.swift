@@ -11,8 +11,8 @@ final class I18n: ObservableObject, @unchecked Sendable {
     }
 
     init() {
-        let saved = UserDefaults.standard.string(forKey: "yomi_app_language") ?? "zh-TW"
-        self.currentLanguage = AppLanguage(rawValue: saved) ?? .zhHant
+        let saved = UserDefaults.standard.string(forKey: "yomi_app_language").flatMap(AppLanguage.init(rawValue:))
+        self.currentLanguage = saved ?? AppLanguage.systemDefault()
     }
 
     func t(_ key: String) -> String {
@@ -985,6 +985,8 @@ final class I18n: ObservableObject, @unchecked Sendable {
                 values
                     .merging(I18nMessagingTranslations.values[language] ?? [:]) { _, messaging in messaging }
                     .merging(I18nWorkTranslations.values[language] ?? [:]) { _, work in work }
+                    .merging(I18nInterfaceTranslations.values[language] ?? [:]) { _, interface in interface }
+                    .merging(I18nAgentTranslations.values[language] ?? [:]) { _, agent in agent }
             )
         })
 }

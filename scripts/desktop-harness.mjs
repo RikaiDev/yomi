@@ -111,7 +111,7 @@ assertSource(nativeText.includes('我是阿聞') && nativeText.includes('我是�
 assertSource(!nativeText.includes('黃泉雙狛') && nativeText.includes('兩位閱巡者，前來值勤'), 'guardian pair must use the original 閱巡者 identity')
 assertSource(nativeText.includes('struct YomiGuardiansWatermark'), 'low-attention surfaces must support the guardian watermark')
 assertSource(!nativeText.includes('.popover(isPresented: $showYomiSurface'), 'Briefing must open the full Yomi workspace instead of a utility popover')
-assertSource(nativeText.includes('Text("交代 Yomi")') && nativeText.includes('Text("⌘J")'), 'Briefing must expose an outcome-oriented Yomi action with its shortcut')
+assertSource(nativeText.includes('Text(state.i18n.t("yomi_assign"))') && nativeText.includes('Text("⌘J")'), 'Briefing must expose an outcome-oriented Yomi action with its shortcut')
 assertSource(nativeText.includes('window?.appearance = NSAppearance(named: .aqua)') && nativeText.includes('window?.appearance = NSAppearance(named: .darkAqua)'), 'titlebar chrome must follow the selected theme')
 assertSource(nativeText.includes('deadline: .now() + 120'), 'Codex streaming must have an inactivity watchdog')
 assertSource(nativeText.includes('eventLogger.lifecycle("turn_reuse"'), 'subsequent prompts must reuse the active Codex thread')
@@ -191,12 +191,14 @@ for (const sourcePath of sourceFiles) {
   else if (mtime(outputPath) < mtime(sourcePath)) fail(`stale compiled artifact: ${relative(root, outputPath)}`)
 }
 
+const infoPlistLocalizations = ['en.lproj', 'ja.lproj', 'zh-Hant.lproj']
 const nativeSources = [
   ...nativeSwiftFiles,
   join(root, 'desktop', 'mac-native', 'Info.plist'),
   join(root, 'desktop', 'mac-native', 'AppIcon.icns'),
   join(root, 'desktop', 'mac-native', 'Design', 'AppliedGlyphs', 'YomiKomainuLine.svg'),
   join(root, 'desktop', 'mac-native', 'Design', 'AppliedGlyphs', 'YomiKomainuAgent.svg'),
+  ...infoPlistLocalizations.map((lproj) => join(root, 'desktop', 'mac-native', 'Resources', lproj, 'InfoPlist.strings')),
 ]
 for (const sourcePath of nativeSources) {
   if (mtime(executable) < mtime(sourcePath)) fail(`stale native artifact: ${relative(root, sourcePath)}`)
@@ -208,6 +210,7 @@ for (const resource of [
   join(app, 'Contents', 'Resources', 'AppIcon.icns'),
   join(app, 'Contents', 'Resources', 'YomiKomainuLine.svg'),
   join(app, 'Contents', 'Resources', 'YomiKomainuAgent.svg'),
+  ...infoPlistLocalizations.map((lproj) => join(app, 'Contents', 'Resources', lproj, 'InfoPlist.strings')),
 ]) {
   if (!existsSync(resource)) fail(`missing app resource: ${relative(root, resource)}`)
   else if (mtime(resource) < Math.max(...nativeSources.map(mtime))) fail(`stale app resource: ${relative(root, resource)}`)

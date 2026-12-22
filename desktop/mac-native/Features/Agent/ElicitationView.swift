@@ -3,6 +3,7 @@ import SwiftUI
 struct AgentElicitationView: View {
     let request: AgentElicitationRequest
     let onRespond: (String, [String: Any]) -> Void
+    @ObservedObject private var i18n = I18n.shared
 
     @State private var textValues: [String: String]
     @State private var boolValues: [String: Bool]
@@ -23,20 +24,20 @@ struct AgentElicitationView: View {
             HStack(spacing: 8) {
                 Image(systemName: "questionmark.bubble.fill").foregroundColor(EnterpriseTheme.accent)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(request.serverName) 需要你的回覆").font(.system(size: 13, weight: .semibold))
+                    Text(i18n.f("elicitation_needs_reply", request.serverName)).font(.system(size: 13, weight: .semibold))
                     Text(request.message).font(.system(size: 12)).foregroundColor(.secondary)
                 }
             }
 
             if request.mode == "url", let value = request.url, let url = URL(string: value) {
-                Link("在瀏覽器開啟", destination: url).font(.system(size: 12, weight: .semibold))
+                Link(i18n.t("open_in_browser"), destination: url).font(.system(size: 12, weight: .semibold))
             }
             ForEach(request.fields) { field in fieldView(field) }
 
             HStack {
-                Button("拒絕") { onRespond("decline", [:]) }.buttonStyle(.bordered)
+                Button(i18n.t("decline")) { onRespond("decline", [:]) }.buttonStyle(.bordered)
                 Spacer()
-                Button("繼續") { onRespond("accept", responseContent) }
+                Button(i18n.t("continue")) { onRespond("accept", responseContent) }
                     .buttonStyle(.borderedProminent)
                     .disabled(!requiredFieldsAreComplete)
             }
@@ -52,7 +53,7 @@ struct AgentElicitationView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(field.title + (field.isRequired ? " *" : "")).font(.system(size: 12, weight: .medium))
             if field.type == "boolean" {
-                Toggle(field.description ?? "確認", isOn: boolBinding(field.name)).toggleStyle(.switch)
+                Toggle(field.description ?? i18n.t("confirm"), isOn: boolBinding(field.name)).toggleStyle(.switch)
             } else if !field.options.isEmpty {
                 Picker("", selection: textBinding(field.name)) {
                     ForEach(field.options, id: \.self) { Text($0).tag($0) }
@@ -102,16 +103,17 @@ struct AgentElicitationView: View {
 struct AgentApprovalView: View {
     let request: AgentApprovalRequest
     let onDecision: (String) -> Void
+    @ObservedObject private var i18n = I18n.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Image(systemName: "exclamationmark.shield.fill").foregroundColor(.orange)
-                Text("Codex 要求：\(request.kind)").font(.system(size: 13, weight: .semibold))
+                Text(i18n.f("approval_request_title", request.kind)).font(.system(size: 13, weight: .semibold))
             }
             if let command = request.command, !command.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("將執行").font(.system(size: 10.5, weight: .semibold)).foregroundColor(.secondary)
+                    Text(i18n.t("approval_will_run")).font(.system(size: 10.5, weight: .semibold)).foregroundColor(.secondary)
                     Text(command)
                         .font(.system(size: 11.5, design: .monospaced))
                         .textSelection(.enabled)
@@ -128,14 +130,14 @@ struct AgentApprovalView: View {
                 Text(reason).font(.system(size: 11.5)).foregroundColor(.secondary)
             }
             HStack {
-                Button("拒絕") { onDecision("decline") }.buttonStyle(.bordered)
+                Button(i18n.t("decline")) { onDecision("decline") }.buttonStyle(.bordered)
                 Spacer()
-                Button("只允許這次") { onDecision("accept") }.buttonStyle(.bordered)
+                Button(i18n.t("approval_allow_once")) { onDecision("accept") }.buttonStyle(.bordered)
                 if request.canAcceptForSession {
-                    Button("本次對話皆允許") { onDecision("acceptForSession") }.buttonStyle(.borderedProminent)
+                    Button(i18n.t("approval_allow_session")) { onDecision("acceptForSession") }.buttonStyle(.borderedProminent)
                 }
                 if request.persistentRuleKey != nil {
-                    Button("永遠允許同類唯讀命令") { onDecision("acceptPermanently") }.buttonStyle(.borderedProminent)
+                    Button(i18n.t("approval_allow_always_readonly")) { onDecision("acceptPermanently") }.buttonStyle(.borderedProminent)
                 }
             }
         }

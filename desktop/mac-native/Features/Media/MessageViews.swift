@@ -616,7 +616,7 @@ struct ChatRowView: View {
 
                 // 3. Right column: Timestamp (Top) & Badges/Mute (Bottom)
                 VStack(alignment: .trailing, spacing: 3) {
-                    Text(item.timeString)
+                    Text(item.displayTimeString)
                         .font(.system(size: 12, weight: item.unreadCount > 0 && !item.isMuted ? .semibold : .regular))
                         .foregroundColor(timeColor)
 
@@ -682,7 +682,7 @@ struct ChatRowView: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text("\(item.title). \(localizedLastMessage)"))
-        .accessibilityValue(Text(isSelected ? "已選取" : ""))
+        .accessibilityValue(Text(isSelected ? state.i18n.t("chat_row_selected") : ""))
         .contextMenu {
             Button(action: {
                 state.setYomiMuted(
@@ -696,7 +696,10 @@ struct ChatRowView: View {
                         ? "bolt.fill" : "bolt.slash.fill")
             }
             Button(action: { state.setYomiPriority(chatId: item.id, enabled: !YomiAttentionPolicyStore.isPriority(item.id)) }) {
-                Label(YomiAttentionPolicyStore.isPriority(item.id) ? "取消優先" : "永遠列為優先", systemImage: "bolt.fill")
+                Label(
+                    state.i18n.t(
+                        YomiAttentionPolicyStore.isPriority(item.id) ? "attention_priority_remove" : "attention_priority_always"),
+                    systemImage: "bolt.fill")
             }
             Divider()
             Button(action: {

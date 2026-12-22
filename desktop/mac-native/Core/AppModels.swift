@@ -131,10 +131,10 @@ enum AgentHealthStatus: String, Codable {
 
     var displayText: String {
         switch self {
-        case .ready: return "● 已授權就緒"
-        case .authExpired: return "⚠️ 未登入/已過期"
-        case .notInstalled: return "○ 未安裝"
-        case .checking: return "⏳ 檢測中..."
+        case .ready: return I18n.shared.t("agent_health_ready")
+        case .authExpired: return I18n.shared.t("agent_health_auth_expired")
+        case .notInstalled: return I18n.shared.t("agent_health_not_installed")
+        case .checking: return I18n.shared.t("agent_health_checking")
         }
     }
 
@@ -161,13 +161,13 @@ enum AiProviderType: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var displayName: String {
         switch self {
-        case .autoDetect: return "智能自適應路由 (Auto-Smart)"
+        case .autoDetect: return I18n.shared.t("provider_auto_name")
         case .claudeCli: return "Claude Code CLI (claude)"
         case .codexCli: return "OpenAI Codex CLI (codex)"
         case .antigravityCli: return "Google Antigravity (agy)"
         case .opencodeCli: return "OpenCode CLI (opencode)"
-        case .ollamaLocal: return "Ollama 本地端 (Private)"
-        case .yomiZeroConfig: return "Yomi 原生極速 (Zero-Config)"
+        case .ollamaLocal: return I18n.shared.t("provider_ollama_name")
+        case .yomiZeroConfig: return I18n.shared.t("provider_yomi_name")
         }
     }
 
@@ -197,13 +197,13 @@ enum AiProviderType: String, CaseIterable, Identifiable, Codable, Sendable {
 
     var subtitle: String {
         switch self {
-        case .autoDetect: return "動態檢測各 Agent 當月訂閱/授權狀態，自動切換至已就緒工具"
-        case .claudeCli: return "透過 Anthropic 官方 Claude CLI 進行智能總結與指令"
-        case .codexCli: return "透過 OpenAI Codex CLI 執行本機程式碼與 LINE 查詢"
-        case .antigravityCli: return "透過 Google DeepMind Antigravity CLI 進行深度思考"
-        case .opencodeCli: return "透過 OpenCode 終端工具執行對話"
-        case .ollamaLocal: return "完全離線隱私，連接本機 Ollama 服務 (11434)"
-        case .yomiZeroConfig: return "內建極速端到端解密摘要，免裝任何額外依賴"
+        case .autoDetect: return I18n.shared.t("provider_auto_subtitle")
+        case .claudeCli: return I18n.shared.t("provider_claude_subtitle")
+        case .codexCli: return I18n.shared.t("provider_codex_subtitle")
+        case .antigravityCli: return I18n.shared.t("provider_antigravity_subtitle")
+        case .opencodeCli: return I18n.shared.t("provider_opencode_subtitle")
+        case .ollamaLocal: return I18n.shared.t("provider_ollama_subtitle")
+        case .yomiZeroConfig: return I18n.shared.t("provider_yomi_subtitle")
         }
     }
 }

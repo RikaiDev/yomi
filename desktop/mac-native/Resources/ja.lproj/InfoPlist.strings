@@ -1,0 +1,4 @@
+/* macOS が表示する許可の確認。Info.plist と内容をそろえること。 */
+"NSMicrophoneUsageDescription" = "Yomi はマイクボタンを押したときだけマイクを使い、音声を送信前に確認できるテキストに変換します。";
+"NSSpeechRecognitionUsageDescription" = "Yomi はマイクボタンを押したときだけ音声認識を使い、音声を送信前に確認できるテキストに変換します。";
+"NSCameraUsageDescription" = "Yomi はカメラボタンを押したときだけカメラを使い、送信する写真を撮影します。";

@@ -59,31 +59,31 @@ struct WorkPreviewView: View {
                             }
                             previewEditorField(
                                 state.i18n.t("work_field_collaborators"), placeholder: state.i18n.t("work_field_list_hint"),
-                                value: draft.collaborators.joined(separator: "、")
+                                value: draft.collaborators.joined(separator: listSeparator)
                             ) {
                                 state.updateWorkPreview(collaborators: splitList($0))
                             }
                             previewEditorField(
                                 state.i18n.t("work_field_external"), placeholder: state.i18n.t("work_field_external_hint"),
-                                value: draft.externalParties.joined(separator: "、")
+                                value: draft.externalParties.joined(separator: listSeparator)
                             ) {
                                 state.updateWorkPreview(externalParties: splitList($0))
                             }
                             previewEditorField(
                                 state.i18n.t("work_field_deliverables"), placeholder: state.i18n.t("work_field_list_hint"),
-                                value: draft.deliverables.joined(separator: "、")
+                                value: draft.deliverables.joined(separator: listSeparator)
                             ) {
                                 state.updateWorkPreview(deliverables: splitList($0))
                             }
                             previewEditorField(
                                 state.i18n.t("work_field_open_questions"), placeholder: state.i18n.t("work_field_list_hint"),
-                                value: draft.openQuestions.joined(separator: "、")
+                                value: draft.openQuestions.joined(separator: listSeparator)
                             ) {
                                 state.updateWorkPreview(openQuestions: splitList($0))
                             }
-                            LabeledContent("狀態") {
+                            LabeledContent(state.i18n.t("work_field_status")) {
                                 Picker(
-                                    "狀態",
+                                    state.i18n.t("work_field_status"),
                                     selection: Binding(
                                         get: { state.workPreview?.status ?? "needs_clarification" },
                                         set: { state.updateWorkPreview(status: $0) })
@@ -102,7 +102,7 @@ struct WorkPreviewView: View {
                             }
                             previewEditorField(
                                 state.i18n.t("work_field_ai_actions"), placeholder: state.i18n.t("work_field_list_hint"),
-                                value: draft.aiActions.joined(separator: "、")
+                                value: draft.aiActions.joined(separator: listSeparator)
                             ) {
                                 state.updateWorkPreview(aiActions: splitList($0))
                             }
@@ -125,7 +125,9 @@ struct WorkPreviewView: View {
                                 Image(systemName: material.isAttachment ? "paperclip" : "text.bubble")
                                     .foregroundColor(EnterpriseTheme.accent)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text(material.text ?? material.ocrText ?? material.mediaType ?? "LINE 訊息")
+                                    Text(
+                                        material.text ?? material.ocrText ?? material.mediaType
+                                            ?? state.i18n.t("work_material_line_message"))
                                         .font(.system(size: 13, weight: .medium))
                                         .lineLimit(2)
                                     Text(String(format: state.i18n.t("work_material_message_id"), material.messageId))
@@ -160,7 +162,7 @@ struct WorkPreviewView: View {
                             HStack(spacing: 6) {
                                 Image(systemName: isAdjusting ? "checkmark" : "slider.horizontal.3")
                                     .font(.system(size: 13, weight: .medium))
-                                Text(isAdjusting ? "完成檢查" : "檢查工作內容")
+                                Text(state.i18n.t(isAdjusting ? "work_review_done" : "work_review_edit"))
                                     .font(.system(size: 13, weight: .medium))
                             }
                             .foregroundColor(EnterpriseTheme.text)
@@ -216,16 +218,22 @@ struct WorkPreviewView: View {
     @ViewBuilder
     private func workPreviewSummary(_ work: YomiWorkContext) -> some View {
         VStack(alignment: .leading, spacing: 11) {
-            workField("來源", "\(work.sourceChatName)，\(work.materials.count) 則訊息")
-            workField("發起人", work.initiator ?? "待確認")
-            workField("負責人", work.owner ?? "待確認")
-            workField("協作人", work.collaborators.isEmpty ? "待確認" : work.collaborators.joined(separator: "、"))
-            workField("外部對象", work.externalParties.isEmpty ? "待確認" : work.externalParties.joined(separator: "、"))
-            workField("交付物", work.deliverables.joined(separator: "、"))
-            workField("待確認", work.openQuestions.joined(separator: "、"))
-            workField(state.i18n.t("work_field_status"), previewStatusLabel(work.status))
-            workField("下一步", work.nextStep)
-            workField("AI 可執行", work.aiActions.joined(separator: "、"))
+            let i18n = state.i18n
+            let unconfirmed = i18n.t("work_value_unconfirmed")
+            workField(i18n.t("work_field_source"), i18n.f("work_source_summary", work.sourceChatName, work.materials.count))
+            workField(i18n.t("work_field_initiator"), work.initiator ?? unconfirmed)
+            workField(i18n.t("work_field_owner"), work.owner ?? unconfirmed)
+            workField(
+                i18n.t("work_field_collaborators"),
+                work.collaborators.isEmpty ? unconfirmed : work.collaborators.joined(separator: listSeparator))
+            workField(
+                i18n.t("work_field_external"),
+                work.externalParties.isEmpty ? unconfirmed : work.externalParties.joined(separator: listSeparator))
+            workField(i18n.t("work_field_deliverables"), work.deliverables.joined(separator: listSeparator))
+            workField(i18n.t("work_field_open_questions"), work.openQuestions.joined(separator: listSeparator))
+            workField(i18n.t("work_field_status"), previewStatusLabel(work.status))
+            workField(i18n.t("work_field_next_step"), work.nextStep)
+            workField(i18n.t("work_field_ai_actions"), work.aiActions.joined(separator: listSeparator))
         }
         .padding(18)
         .background(EnterpriseTheme.raisedSurface)
@@ -251,6 +259,8 @@ struct WorkPreviewView: View {
                 .frame(maxWidth: 460)
         }
     }
+
+    private var listSeparator: String { state.i18n.t("list_separator") }
 
     private func splitList(_ value: String) -> [String] {
         value.components(separatedBy: CharacterSet(charactersIn: "、,，\n"))
@@ -375,12 +385,16 @@ struct WorkModeView: View {
                                 .fixedSize(horizontal: false, vertical: true)
 
                             HStack(spacing: 8) {
-                                metaChip(icon: "bubble.left.and.text.bubble.right", text: "\(work.materials.count) 則對話紀錄")
+                                metaChip(
+                                    icon: "bubble.left.and.text.bubble.right",
+                                    text: state.i18n.f("work_chat_records_count", work.materials.count))
                                 if work.attachmentCount > 0 {
-                                    metaChip(icon: "paperclip", text: "\(work.attachmentCount) 份附件")
+                                    metaChip(
+                                        icon: "paperclip",
+                                        text: String(format: state.i18n.t("work_attachment_count"), work.attachmentCount))
                                 }
                                 if let owner = work.owner, !owner.isEmpty {
-                                    metaChip(icon: "person.fill", text: "負責：\(owner)")
+                                    metaChip(icon: "person.fill", text: state.i18n.f("work_owner_chip", owner))
                                 }
                             }
 
@@ -460,7 +474,7 @@ struct WorkModeView: View {
                                 if state.isAiThinking || !state.codexStatus.isEmpty {
                                     HStack(spacing: 8) {
                                         if state.isAiThinking { ProgressView().controlSize(.small) }
-                                        Text(state.codexStatus.isEmpty ? "Agent 正在分析..." : state.codexStatus)
+                                        Text(state.codexStatus.isEmpty ? state.i18n.t("work_agent_analyzing") : state.codexStatus)
                                             .font(.system(size: 12, weight: .medium))
                                             .foregroundColor(EnterpriseTheme.accent)
                                     }
@@ -537,13 +551,20 @@ struct WorkModeView: View {
                                 .foregroundColor(EnterpriseTheme.accent)
 
                             VStack(alignment: .leading, spacing: 8) {
-                                metaRow(label: "發起人", value: work.initiator ?? "待確認")
-                                metaRow(label: "負責人", value: work.owner ?? "待確認")
+                                metaRow(
+                                    label: state.i18n.t("work_field_initiator"),
+                                    value: work.initiator ?? state.i18n.t("work_value_unconfirmed"))
+                                metaRow(
+                                    label: state.i18n.t("work_field_owner"), value: work.owner ?? state.i18n.t("work_value_unconfirmed"))
                                 if !work.collaborators.isEmpty {
-                                    metaRow(label: "協作人", value: work.collaborators.joined(separator: "、"))
+                                    metaRow(
+                                        label: state.i18n.t("work_field_collaborators"),
+                                        value: work.collaborators.joined(separator: state.i18n.t("list_separator")))
                                 }
                                 if !work.deliverables.isEmpty {
-                                    metaRow(label: "交付物", value: work.deliverables.joined(separator: "、"))
+                                    metaRow(
+                                        label: state.i18n.t("work_field_deliverables"),
+                                        value: work.deliverables.joined(separator: state.i18n.t("list_separator")))
                                 }
                             }
                         }
@@ -574,7 +595,9 @@ struct WorkModeView: View {
                                                 .foregroundColor(EnterpriseTheme.accent)
                                                 .frame(width: 14)
                                             VStack(alignment: .leading, spacing: 2) {
-                                                Text(material.text ?? material.ocrText ?? material.mediaType ?? "LINE 訊息")
+                                                Text(
+                                                    material.text ?? material.ocrText ?? material.mediaType
+                                                        ?? state.i18n.t("work_material_line_message"))
                                                     .font(.system(size: 12))
                                                     .foregroundColor(EnterpriseTheme.text)
                                                     .lineLimit(1)
@@ -717,16 +740,13 @@ struct WorkModeView: View {
         switch value {
         case "in_progress": return state.i18n.t("work_status_in_progress")
         case "waiting_reply": return state.i18n.t("work_status_waiting_reply")
-        case "completed": return "已完成"
+        case "completed": return state.i18n.t("work_status_completed")
         default: return state.i18n.t("work_status_needs_clarification")
         }
     }
 
     private func activityDate(_ milliseconds: Double) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .short
-        formatter.timeStyle = .short
-        return formatter.string(from: Date(timeIntervalSince1970: milliseconds / 1000))
+        LocalizedTimeLabel.dateTime(milliseconds: milliseconds, dateStyle: .short)
     }
 }
 
@@ -827,10 +847,7 @@ struct TrackingDetailView: View {
     }
 
     private func evidenceDate(_ milliseconds: Double) -> String {
-        let formatter = DateFormatter()
-        formatter.dateStyle = .medium
-        formatter.timeStyle = .short
-        return formatter.string(from: Date(timeIntervalSince1970: milliseconds / 1000))
+        LocalizedTimeLabel.dateTime(milliseconds: milliseconds, dateStyle: .medium)
     }
 }
 
@@ -894,7 +911,6 @@ struct WorkItemsSection: View {
     }
 
     private static func timeString(_ milliseconds: Double) -> String {
-        let date = Date(timeIntervalSince1970: milliseconds / 1000)
-        return DateFormatter.localizedString(from: date, dateStyle: .short, timeStyle: .short)
+        LocalizedTimeLabel.dateTime(milliseconds: milliseconds, dateStyle: .short)
     }
 }

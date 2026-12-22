@@ -1,0 +1,4 @@
+/* Permission prompts shown by macOS. Keep in step with Info.plist. */
+"NSMicrophoneUsageDescription" = "Yomi uses the microphone only when you press the microphone button, to turn your speech into text you can review before sending.";
+"NSSpeechRecognitionUsageDescription" = "Yomi uses speech recognition only when you press the microphone button, to turn your speech into text you can review before sending.";
+"NSCameraUsageDescription" = "Yomi uses the camera only when you press the camera button, to take a picture to send.";

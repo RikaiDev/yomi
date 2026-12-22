@@ -147,15 +147,7 @@ enum SyncMode: String, CaseIterable, Identifiable {
 enum AttentionTier: String, Codable, CaseIterable {
     case pending, now, today, know, filtered
 
-    var label: String {
-        switch self {
-        case .pending: return "分析中"
-        case .now: return "現在處理"
-        case .today: return "今天處理"
-        case .know: return "值得知道"
-        case .filtered: return "已過濾"
-        }
-    }
+    var label: String { I18n.shared.t("attention_tier_\(rawValue)") }
 }
 
 struct AttentionEvaluation: Equatable {
@@ -222,9 +214,9 @@ enum AppAppearance: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .system: return "跟隨系統"
-        case .light: return "淺色"
-        case .dark: return "深色"
+        case .system: return I18n.shared.t("settings_system")
+        case .light: return I18n.shared.t("settings_light")
+        case .dark: return I18n.shared.t("settings_dark")
         }
     }
 
@@ -294,7 +286,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
     @Published var aiConfig: AiConfig = AiConfigManager.loadConfig()
     @Published var chatMessages: [ChatMessageItem] = []
     @Published var isAiThinking: Bool = false
-    @Published var codexStatus: String = "尚未啟動"
+    @Published var codexStatus: String = I18n.shared.t("agent_status_idle")
     @Published var codexApprovalRequest: AgentApprovalRequest?
     @Published var codexElicitationRequest: AgentElicitationRequest?
     @Published var isShowingAiSettings: Bool = false
@@ -851,7 +843,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
             let paths = YomiPathResolver.findRunMjs()
         else {
             self.isLoadingMessages = false
-            self.messageLoadError = "找不到訊息服務。請重新整理後再試一次。"
+            self.messageLoadError = self.i18n.t("message_service_missing")
             return
         }
         messageRefreshInFlight.insert(chatId)
@@ -960,7 +952,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
                 self.messageRefreshInFlight.remove(chatId)
                 guard self.selectedChatId == chatId, self.messageLoadGeneration == generation else { return }
                 self.isLoadingMessages = false
-                self.messageLoadError = "這個對話暫時載入不了。請再試一次。"
+                self.messageLoadError = self.i18n.t("chat_load_failed_retry")
             }
         }
     }
@@ -987,7 +979,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         YomiAttentionPolicyStore.setPriority(chatId, enabled: enabled)
         objectWillChange.send()
         replyFeedbackIsError = false
-        replyFeedback = enabled ? "已標記為 Yomi 優先對話" : "已取消 Yomi 優先標記"
+        replyFeedback = i18n.t(enabled ? "attention_priority_marked" : "attention_priority_cleared")
     }
 
     func reportUnsupportedLineMute(chatId: String) {

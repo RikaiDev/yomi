@@ -1,0 +1,4 @@
+/* macOS 顯示的權限提示，內容需與 Info.plist 一致。 */
+"NSMicrophoneUsageDescription" = "Yomi 只在你按下麥克風時使用麥克風，將語音轉成可確認後送出的文字。";
+"NSSpeechRecognitionUsageDescription" = "Yomi 只在你按下麥克風時使用語音辨識，將語音轉成可確認後送出的文字。";
+"NSCameraUsageDescription" = "Yomi 只在你按下相機時使用相機拍攝要送出的圖片。";

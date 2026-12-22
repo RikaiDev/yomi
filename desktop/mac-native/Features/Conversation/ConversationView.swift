@@ -81,8 +81,8 @@ struct ConversationDetailView: View {
                         .cornerRadius(6)
                     }
                     .buttonStyle(PlainButtonStyle())
-                    .help("開啟完整 Yomi 對話")
-                    .accessibilityLabel("開啟完整 Yomi 對話")
+                    .help(state.i18n.t("conversation_open_yomi_full"))
+                    .accessibilityLabel(state.i18n.t("conversation_open_yomi_full"))
                     Button(action: {
                         if chat.id.hasPrefix("u") {
                             state.setLineMuted(chatId: chat.id, enabled: !chat.isMuted)
@@ -144,7 +144,7 @@ struct ConversationDetailView: View {
                     Text(loadError)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.secondary)
-                    Button("重試") {
+                    Button(state.i18n.t("retry")) {
                         state.loadChatMessages(chatId: chat.id, markReadOnSuccess: true)
                     }
                     .buttonStyle(.borderedProminent)
@@ -251,7 +251,7 @@ struct ConversationDetailView: View {
                     } label: {
                         HStack(spacing: 6) {
                             YomiGuardiansMark(size: 14)
-                            Text("Yomi 對話")
+                            Text(state.i18n.t("conversation_yomi_title"))
                         }
                         .font(.system(size: 12, weight: .semibold))
                     }
@@ -272,10 +272,10 @@ struct ConversationDetailView: View {
                     HStack(spacing: 7) {
                         YomiGuardiansMark(mode: isYomiMode ? .yomi : .line, size: 18)
                             .frame(width: 22, height: 22, alignment: .center)
-                        Text(isYomiMode ? "問 Yomi" : "回覆 \(chat.title)")
+                        Text(isYomiMode ? state.i18n.t("ask_yomi") : state.i18n.f("reply_to_chat", chat.title))
                             .font(.system(size: 12, weight: .semibold))
                         if isYomiMode {
-                            Text("這個對話")
+                            Text(state.i18n.t("conversation_this_chat"))
                                 .font(.system(size: 10, weight: .medium))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 3)
@@ -311,7 +311,7 @@ struct ConversationDetailView: View {
                                                 Image(systemName: "xmark.circle.fill")
                                             }
                                             .buttonStyle(.plain)
-                                            .accessibilityLabel("移除附件 \(attachment.fileName)")
+                                            .accessibilityLabel(state.i18n.f("remove_attachment_named", attachment.fileName))
                                         }
                                         .padding(.horizontal, 9)
                                         .frame(height: 30)
@@ -349,8 +349,8 @@ struct ConversationDetailView: View {
                                 .padding(.bottom, 38)
                                 .padding(.trailing, 0)
                                 .contentShape(Rectangle())
-                                .accessibilityLabel(isYomiMode ? "問 Yomi" : "回覆 \(chat.title)")
-                                .accessibilityHint(isYomiMode ? "內容只會交給 Yomi，不會送到 LINE" : "訊息會送給目前 LINE 對話")
+                                .accessibilityLabel(isYomiMode ? state.i18n.t("ask_yomi") : state.i18n.f("reply_to_chat", chat.title))
+                                .accessibilityHint(state.i18n.t(isYomiMode ? "composer_yomi_hint" : "composer_line_hint"))
 
                                 VStack(spacing: 0) {
                                     HStack(spacing: 2) {
@@ -368,8 +368,8 @@ struct ConversationDetailView: View {
                                         }
                                         .buttonStyle(PlainButtonStyle())
                                         .foregroundColor(EnterpriseTheme.accent)
-                                        .help("插入表情符號")
-                                        .accessibilityLabel("插入表情符號")
+                                        .help(state.i18n.t("insert_emoji"))
+                                        .accessibilityLabel(state.i18n.t("insert_emoji"))
 
                                         if !isYomiMode {
                                             Button(action: {
@@ -382,7 +382,7 @@ struct ConversationDetailView: View {
                                             }
                                             .buttonStyle(PlainButtonStyle())
                                             .foregroundColor(EnterpriseTheme.accent)
-                                            .help("選擇 LINE 貼圖")
+                                            .help(state.i18n.t("choose_line_sticker"))
                                             .accessibilityLabel(state.i18n.t("open_sticker_picker"))
                                             .popover(isPresented: $showStickerPicker, arrowEdge: .bottom) {
                                                 StickerPickerView(
@@ -404,8 +404,8 @@ struct ConversationDetailView: View {
                                             voiceInput.status.isRecording ? EnterpriseTheme.accent : EnterpriseTheme.secondaryText
                                         )
                                         .disabled(state.isSendingReply || (isYomiMode && state.isAiThinking))
-                                        .help("語音輸入")
-                                        .accessibilityLabel("語音輸入")
+                                        .help(state.i18n.t("voice_input"))
+                                        .accessibilityLabel(state.i18n.t("voice_input"))
 
                                         if hasText || hasAttachments {
                                             Button {
@@ -418,8 +418,8 @@ struct ConversationDetailView: View {
                                             .buttonStyle(PlainButtonStyle())
                                             .foregroundColor(EnterpriseTheme.accent)
                                             .disabled(state.isSendingReply || (isYomiMode && state.isAiThinking))
-                                            .help(isYomiMode ? "交給 Yomi" : "送出 LINE 回覆")
-                                            .accessibilityLabel(isYomiMode ? "交給 Yomi" : "送出 LINE 回覆")
+                                            .help(state.i18n.t(isYomiMode ? "hand_to_yomi" : "send_reply"))
+                                            .accessibilityLabel(state.i18n.t(isYomiMode ? "hand_to_yomi" : "send_reply"))
                                         }
                                         expandedComposerModeButton
                                     }
@@ -459,8 +459,8 @@ struct ConversationDetailView: View {
                             }
                             .buttonStyle(PlainButtonStyle())
                             .foregroundColor(isYomiMode ? EnterpriseTheme.accent : EnterpriseTheme.secondaryText)
-                            .help(isYomiMode ? "回到 LINE 回覆" : "切換為 Yomi")
-                            .accessibilityLabel(isYomiMode ? "回到 LINE 回覆" : "切換為 Yomi")
+                            .help(state.i18n.t(isYomiMode ? "back_to_line_reply" : "switch_to_yomi"))
+                            .accessibilityLabel(state.i18n.t(isYomiMode ? "back_to_line_reply" : "switch_to_yomi"))
                             .keyboardShortcut("j", modifiers: .command)
                             .frame(width: 0)
                             .opacity(0)
@@ -556,7 +556,7 @@ struct ConversationDetailView: View {
                         if state.isSendingReply {
                             HStack(spacing: 6) {
                                 ProgressView().controlSize(.small)
-                                Text("正在送出…").font(.system(size: 13)).foregroundColor(.secondary)
+                                Text(state.i18n.t("composer_sending")).font(.system(size: 13)).foregroundColor(.secondary)
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.horizontal, 14)
@@ -684,7 +684,7 @@ struct ConversationDetailView: View {
                 .frame(width: 34, height: 34)
         }
         .buttonStyle(.plain)
-        .help(isYomiMode ? "回到 LINE 回覆" : "切換為 Yomi")
+        .help(state.i18n.t(isYomiMode ? "back_to_line_reply" : "switch_to_yomi"))
     }
 
     private var contextYomiMessages: [ChatMessageItem] {
@@ -740,10 +740,12 @@ struct ConversationDetailView: View {
         let fileContext =
             yomiStagedAttachments.isEmpty
             ? ""
-            : "；使用者附上本機檔案：" + yomiStagedAttachments.map(\.url.path).joined(separator: "、")
+            : state.i18n.f(
+                "agent_prompt_attached_files",
+                yomiStagedAttachments.map(\.url.path).joined(separator: state.i18n.t("list_separator")))
         yomiPromptDraft = ""
         yomiStagedAttachments = []
         yomiThreadExpanded = true
-        state.sendAiQuery(prompt: "目前對話：\(chat.title)；使用者請 Yomi 處理：\(prompt)\(fileContext)")
+        state.sendAiQuery(prompt: state.i18n.f("agent_prompt_chat_request", chat.title, prompt, fileContext))
     }
 }

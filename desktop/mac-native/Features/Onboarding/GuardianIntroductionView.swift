@@ -2,13 +2,14 @@ import SwiftUI
 
 struct GuardianIntroductionView: View {
     let onFinish: () -> Void
+    @ObservedObject private var i18n = I18n.shared
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 7) {
-                Text("兩位閱巡者，前來值勤")
+                Text(i18n.t("onboarding_title"))
                     .font(.system(size: 27, weight: .bold))
-                Text("阿聞與吽行，替你讀懂訊息、完成交代並守住注意力。")
+                Text(i18n.t("onboarding_subtitle"))
                     .font(.system(size: 14))
                     .foregroundColor(.secondary)
             }
@@ -18,23 +19,23 @@ struct GuardianIntroductionView: View {
             HStack(alignment: .top, spacing: 14) {
                 guardianCard(
                     mode: .line,
-                    name: "阿聞",
-                    role: "閱巡者・人間來訊",
-                    introduction: "我是阿聞。替你守住 LINE 的人間來訊；你寫下的話，由我送回目前對話。"
+                    name: i18n.t("onboarding_awen_name"),
+                    role: i18n.t("onboarding_awen_role"),
+                    introduction: i18n.t("onboarding_awen_intro")
                 )
                 guardianCard(
                     mode: .yomi,
-                    name: "吽行",
-                    role: "閱巡者・任務執行",
-                    introduction: "我是吽行。替你理解交代、核對資料並執行任務；也能聽你說話、查看拖進來的檔案。"
+                    name: i18n.t("onboarding_unxing_name"),
+                    role: i18n.t("onboarding_unxing_role"),
+                    introduction: i18n.t("onboarding_unxing_intro")
                 )
             }
             .padding(.horizontal, 24)
 
             VStack(alignment: .leading, spacing: 9) {
-                instruction(icon: "bubble.left.fill", text: "阿聞模式：直接回覆目前的 LINE 對話。")
-                instruction(icon: "seal.fill", text: "按右側狛犬原位切換，畫面與對話上下文都不會消失。")
-                instruction(icon: "mic.fill", text: "吽行模式：可以打字、說話，或拖入檔案交代任務。")
+                instruction(icon: "bubble.left.fill", text: i18n.t("onboarding_hint_line"))
+                instruction(icon: "seal.fill", text: i18n.t("onboarding_hint_switch"))
+                instruction(icon: "mic.fill", text: i18n.t("onboarding_hint_yomi"))
             }
             .padding(16)
             .background(EnterpriseTheme.controlFill)
@@ -43,15 +44,15 @@ struct GuardianIntroductionView: View {
             .padding(.top, 16)
 
             HStack {
-                Text("未讀不等於需要注意；我們會先替你整理。")
+                Text(i18n.t("onboarding_footer"))
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
                 Spacer()
-                Button("讓兩位閱巡者開始值勤", action: onFinish)
+                Button(i18n.t("onboarding_start"), action: onFinish)
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
                     .keyboardShortcut(.defaultAction)
-                    .accessibilityHint("關閉介紹並進入今日 Briefing")
+                    .accessibilityHint(i18n.t("onboarding_start_hint"))
             }
             .padding(24)
         }

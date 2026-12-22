@@ -186,7 +186,9 @@ struct ChatsDetailView: View {
                                 Text(
                                     searchMatches.isEmpty
                                         ? state.i18n.t("no_search_results")
-                                        : "搜尋結果第 \(min(searchMatchIndex + 1, searchMatches.count)) 項，共 \(searchMatches.count) 項")
+                                        : state.i18n.f(
+                                            "inbox_search_position", min(searchMatchIndex + 1, searchMatches.count),
+                                            searchMatches.count))
                             )
                             Spacer()
                             Button(action: { moveSearchMatch(-1) }) {
@@ -434,7 +436,9 @@ struct ChatsDetailView: View {
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundColor(.primary)
                                     .lineLimit(1)
-                                Text(state.hasLoadedChatsOnce ? "\(state.chats.count) 個對話" : "正在載入對話…")
+                                Text(
+                                    state.hasLoadedChatsOnce
+                                        ? state.i18n.f("inbox_chat_count", state.chats.count) : state.i18n.t("inbox_loading_chats"))
                                     .font(.system(size: 11))
                                     .foregroundColor(.secondary)
                             }
@@ -586,7 +590,7 @@ private struct BriefingView: View {
                     if !state.hasLoadedChatsOnce {
                         HStack(spacing: 10) {
                             ProgressView().controlSize(.small)
-                            Text("正在準備今天的重點…")
+                            Text(state.i18n.t("briefing_preparing"))
                                 .font(.system(size: 14, weight: .medium))
                         }
                         .padding(18)
@@ -596,8 +600,8 @@ private struct BriefingView: View {
                     } else if attentionChats.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Image(systemName: "checkmark.circle.fill").foregroundColor(.green).font(.system(size: 28))
-                            Text("目前沒有需要處理的訊息").font(.system(size: 16, weight: .semibold))
-                            Text("可切換左側「所有對話」查看已過濾或僅供參考的內容。")
+                            Text(state.i18n.t("briefing_empty_title")).font(.system(size: 16, weight: .semibold))
+                            Text(state.i18n.t("briefing_empty_detail"))
                                 .font(.system(size: 13)).foregroundColor(.secondary)
                         }
                         .padding(18)
@@ -606,7 +610,7 @@ private struct BriefingView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     } else {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("需要你的注意").font(.system(size: 17, weight: .semibold))
+                            Text(state.i18n.t("briefing_needs_attention")).font(.system(size: 17, weight: .semibold))
                             ForEach(attentionChats.prefix(8)) { item in
                                 Button(action: { onSelect(item) }) {
                                     HStack(spacing: 10) {
@@ -647,9 +651,9 @@ private struct BriefingView: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("今日 Briefing")
+                    Text(state.i18n.t("briefing_today"))
                         .font(.system(size: 25, weight: .bold))
-                    Text("Yomi 先整理需要你處理的訊息；未讀不等於需要注意。")
+                    Text(state.i18n.t("briefing_subtitle"))
                         .font(.system(size: 13))
                         .foregroundColor(EnterpriseTheme.secondaryText)
                 }
@@ -657,7 +661,7 @@ private struct BriefingView: View {
                 Button(action: onOpenYomi) {
                     HStack(spacing: 6) {
                         YomiGuardiansMark(size: 16)
-                        Text("交代 Yomi").font(.system(size: 13, weight: .semibold))
+                        Text(state.i18n.t("yomi_assign")).font(.system(size: 13, weight: .semibold))
                         Text("⌘J").font(.system(size: 10, weight: .medium)).foregroundColor(.secondary)
                     }
                     .padding(.horizontal, 10)
@@ -667,16 +671,16 @@ private struct BriefingView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 8))
                 }
                 .buttonStyle(.plain)
-                .help("開啟完整 Yomi 工作區")
-                .accessibilityLabel("交代 Yomi；開啟完整 Yomi 工作區")
+                .help(state.i18n.t("briefing_open_workspace"))
+                .accessibilityLabel(state.i18n.t("briefing_assign_accessibility"))
                 .keyboardShortcut("j", modifiers: .command)
             }
 
             if state.hasLoadedChatsOnce {
                 HStack(spacing: 8) {
-                    briefingMetric("現在處理", value: now.count, color: EnterpriseTheme.attentionNow)
-                    briefingMetric("今天處理", value: today.count, color: EnterpriseTheme.attentionToday)
-                    briefingMetric("值得知道", value: know.count, color: EnterpriseTheme.attentionKnow)
+                    briefingMetric(state.i18n.t("attention_tier_now"), value: now.count, color: EnterpriseTheme.attentionNow)
+                    briefingMetric(state.i18n.t("attention_tier_today"), value: today.count, color: EnterpriseTheme.attentionToday)
+                    briefingMetric(state.i18n.t("attention_tier_know"), value: know.count, color: EnterpriseTheme.attentionKnow)
                 }
             }
         }
@@ -774,7 +778,8 @@ private struct AmbientObservationsSection: View {
                                     if !candidate.ownerHints.isEmpty {
                                         Text(
                                             String(
-                                                format: state.i18n.t("ambient_observer_owner"), candidate.ownerHints.joined(separator: "、"))
+                                                format: state.i18n.t("ambient_observer_owner"),
+                                                candidate.ownerHints.joined(separator: state.i18n.t("list_separator")))
                                         )
                                     }
                                     let ocrCount = candidate.evidence.filter {

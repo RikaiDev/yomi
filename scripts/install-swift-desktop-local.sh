@@ -10,7 +10,7 @@ local_core_bundle=build/desktop-core-macos-local
 swift_changed=false
 if [[ ! -x "$project_binary" ]] \
   || [[ scripts/build-swift-desktop.sh -nt "$project_binary" ]] \
-  || find desktop/mac-native -type f \( -name '*.swift' -o -name '*.plist' -o -name '*.icns' -o -name '*.svg' \) \
+  || find desktop/mac-native -type f \( -name '*.swift' -o -name '*.plist' -o -name '*.strings' -o -name '*.icns' -o -name '*.svg' \) \
     -not -path '*/Yomi.app/*' -newer "$project_binary" -print -quit | grep -q .
 then
   swift_changed=true
@@ -74,6 +74,11 @@ node scripts/desktop-qos-harness.mjs --bundle "$local_core_bundle"
 
 osascript -e 'tell application "Yomi" to quit' 2>/dev/null || true
 ditto "$project_binary" "$installed_app/Contents/MacOS/Yomi"
+ditto "$project_app/Contents/Info.plist" "$installed_app/Contents/Info.plist"
+for lproj in "$project_app"/Contents/Resources/*.lproj; do
+  rm -rf "$installed_app/Contents/Resources/$(basename "$lproj")"
+  ditto "$lproj" "$installed_app/Contents/Resources/$(basename "$lproj")"
+done
 ditto "$local_core_bundle/YomiCore" "$installed_app/Contents/Resources/YomiCore"
 ditto "$local_core_bundle/runtime" "$installed_app/Contents/Resources/runtime"
 bash scripts/codesign-local-app.sh "$installed_app"
