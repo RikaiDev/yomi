@@ -9,8 +9,21 @@
  * message class.
  */
 
-import { describe, expect, test } from 'bun:test'
+import { afterAll, describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { backupCredentials, LineQrLogin } from './index.js'
+
+// The flow writes its trace file into the data dir; keep it out of the real one.
+const originalDataDir = process.env.YOMI_DATA_DIR
+const dataDir = mkdtempSync(join(tmpdir(), 'yomi-qr-login-'))
+process.env.YOMI_DATA_DIR = dataDir
+afterAll(() => {
+  if (originalDataDir === undefined) delete process.env.YOMI_DATA_DIR
+  else process.env.YOMI_DATA_DIR = originalDataDir
+  rmSync(dataDir, { recursive: true, force: true })
+})
 
 function makeStubLogin(
   overrides: {
@@ -169,3 +182,15 @@ describe('backupCredentials', () => {
     expect(result === null || typeof result === 'string').toBe(true)
   })
 })
+
+test.skipIf(process.platform === 'win32')(
+  'the trace file is readable by its owner only, even over an older one',
+  async () => {
+    const trace = join(dataDir, 'qr-login-debug.log')
+    rmSync(trace, { force: true })
+    writeFileSync(trace, 'older trace', { mode: 0o644 })
+    const { login } = makeStubLogin()
+    await login.login()
+    expect(statSync(trace).mode & 0o777).toBe(0o600)
+  },
+)

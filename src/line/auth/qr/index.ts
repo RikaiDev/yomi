@@ -31,7 +31,7 @@
 
 import { Buffer } from 'node:buffer'
 import { EventEmitter } from 'node:events'
-import { copyFileSync, existsSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, rmSync } from 'node:fs'
 import nacl from 'tweetnacl'
 import { yomiDataPath } from '../../../util/data-dir.js'
 import { sendRequest } from '../../client/transport.js'
@@ -104,10 +104,10 @@ export class LineQrLogin extends EventEmitter {
 
   constructor(config: { identity?: LoginIdentity } & Record<string, any> = {}) {
     super()
-    // One trace file per login run: truncating here keeps each run's wire
-    // record self-contained instead of accumulating across attempts.
+    // One trace file per login run. Removing it, rather than truncating, lets
+    // the first trace line create it again with owner-only permissions.
     try {
-      writeFileSync(dataFilePath('qr-login-debug.log'), '')
+      rmSync(dataFilePath('qr-login-debug.log'), { force: true })
     } catch {
       // The debug log is diagnostic only; never block the flow on it.
     }
