@@ -11,8 +11,8 @@ final class I18n: ObservableObject, @unchecked Sendable {
     }
 
     init() {
-        let saved = UserDefaults.standard.string(forKey: "yomi_app_language") ?? "zh-TW"
-        self.currentLanguage = AppLanguage(rawValue: saved) ?? .zhHant
+        let saved = UserDefaults.standard.string(forKey: "yomi_app_language").flatMap(AppLanguage.init(rawValue:))
+        self.currentLanguage = saved ?? AppLanguage.systemDefault()
     }
 
     func t(_ key: String) -> String {
