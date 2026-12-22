@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { assertUploadSize } from '../../line/client/obs-media-client.js'
+import { MESSAGE_RELATION_REPLY } from '../../line/client/parsers.js'
 import { buildMentionMetadata, type Mention } from '../../line/core/mention.js'
 import type { LineProtocolService } from '../../line/core/service.js'
 import { createCliLogger } from '../../util/log.js'
@@ -69,7 +70,7 @@ export async function handleSendMessage(
   const reply = args.replyToMessageId
     ? {
         relatedMessageId: args.replyToMessageId,
-        messageRelationType: 3,
+        messageRelationType: MESSAGE_RELATION_REPLY,
         relatedMessageServiceCode: 1,
       }
     : undefined

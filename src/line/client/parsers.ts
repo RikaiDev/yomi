@@ -18,7 +18,14 @@ export interface ParsedMessage {
   contentType: number
   contentMetadata: Record<string, any>
   chunks: any
+  /** Id of the message this one relates to (field 21). */
+  relatedMessageId: string | null
+  /** How it relates to that message (field 22), see MESSAGE_RELATION_REPLY. */
+  messageRelationType: number | null
 }
+
+/** `messageRelationType` of a reply. Other values mark other relations. */
+export const MESSAGE_RELATION_REPLY = 3
 
 export interface ParsedOperation {
   revision: number
@@ -58,6 +65,8 @@ export function parseMessage(msg: any): ParsedMessage | null {
     contentType: msg[15] || 0,
     contentMetadata: msg[18] || {},
     chunks: msg[20] || null,
+    relatedMessageId: msg[21] ? String(msg[21]) : null,
+    messageRelationType: msg[22] ?? null,
   }
 }
 

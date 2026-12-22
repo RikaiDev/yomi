@@ -1,3 +1,4 @@
+import { MESSAGE_RELATION_REPLY } from '../../line/client/parsers.js'
 import { isSquareChatMid } from '../../line/client/square-service/client.js'
 import { CONTENT_TYPE } from '../../line/core/constants.js'
 import { listBoxesByRecency } from '../../line/core/message-box-recency.js'
@@ -80,7 +81,13 @@ function extractStickerInfo(message: any): {
   return { stickerId: null, packageId: null }
 }
 
-function extractReplyTo(message: any): string | null {
+export function extractReplyTo(message: any): string | null {
+  if (
+    message?.messageRelationType === MESSAGE_RELATION_REPLY &&
+    message.relatedMessageId
+  ) {
+    return message.relatedMessageId
+  }
   const meta = message?.contentMetadata || {}
   // RELATED_MESSAGE_ID or similar fields for replies
   return meta.RELATED_MESSAGE_ID ? String(meta.RELATED_MESSAGE_ID) : null
