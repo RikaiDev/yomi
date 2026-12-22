@@ -17,14 +17,9 @@
  * getRecentMessages, which already runs messages through E2EE decrypt) —
  * message fetching and decryption are not reimplemented here.
  *
- * Also batch-embeds each chat's collected messages (when an Embedder is
- * supplied) so semantic search has vectors to rank over. The embedder is
- * always caller-injected — never imported directly here — so the MCP
- * server can pass its DefaultEmbedder while a host app (e.g. Yomi Desktop) can
- * pass its own local model instead. Embedding failure (model unavailable,
- * offline first run, etc.) is caught per-chat and never aborts collection:
- * messages + bigram search_text are always stored regardless of whether
- * embedding succeeded, so keyword search keeps working either way.
+ * Collection stores text only. Vectors have one owner, the background worker
+ * (./embedding-worker.ts), which embeds exactly the messages that lack one.
+ * Embedding here as well would repeat finished work on every run.
  */
 
 import { listBoxesByRecency } from '../line/core/message-box-recency.js'
@@ -37,7 +32,6 @@ import type { Database } from './sqlite.js'
 import {
   getMessagesMissingEmbedding,
   type MessageRecord,
-  pruneStaleEmbeddings,
   upsertEmbeddings,
   upsertMessages,
 } from './store.js'
@@ -46,25 +40,11 @@ const log = createCliLogger('Yomi')
 
 const DEFAULT_EMBED_BATCH = 8
 const MAX_EMBED_TEXT_CHARS = 2000
-/**
- * Maximum number of messages embedded inline (in the caller's own request)
- * during one collect run. Everything beyond this is left to the background
- * embedding worker: a foreground collect must not turn into minutes of CPU
- * embedding, which is what used to push `collect_messages` past the MCP
- * request timeout.
- */
-const DEFAULT_INLINE_EMBED_MAX = 48
 
 function embedBatchSize(): number {
   const raw = Number(process.env.YOMI_EMBED_BATCH)
   if (Number.isFinite(raw) && raw >= 1) return Math.min(Math.floor(raw), 64)
   return DEFAULT_EMBED_BATCH
-}
-
-function inlineEmbedMax(): number {
-  const raw = Number(process.env.YOMI_INLINE_EMBED_MAX)
-  if (Number.isFinite(raw) && raw >= 0) return Math.floor(raw)
-  return DEFAULT_INLINE_EMBED_MAX
 }
 
 function normalizeEmbedText(text: string): string {
@@ -83,25 +63,6 @@ export interface CollectMessagesOptions {
   /** Maximum recent messages to fetch per chat (default 100). */
   perChat?: number
   /**
-   * Embedder to batch-embed collected messages with, for semantic search.
-   * Omit to skip embedding entirely (index stays keyword-only).
-   */
-  embedder?: Embedder
-  /**
-   * Skip global backfill of already-indexed messages missing embeddings.
-   * Useful for frequent live flushes to avoid repeated full-index sweeps.
-   *
-   * @deprecated Backfill now runs in the background embedding worker
-   *   (./embedding-worker.ts), never inside a foreground request. This flag
-   *   is kept for compatibility and no longer changes behaviour.
-   */
-  skipBackfill?: boolean
-  /**
-   * Maximum number of missing embeddings to backfill in this run.
-   * Omit for the default budget. Ignored when skipBackfill is true.
-   */
-  backfillMax?: number
-  /**
    * Wall-clock budget for the chat loop, in milliseconds. When the budget is
    * exhausted the run stops early and returns what it indexed so far — the
    * next run resumes from the chats that were not reached, so a bounded run
@@ -114,8 +75,6 @@ export interface CollectMessagesOptions {
 export interface CollectMessagesSummary {
   chatsScanned: number
   messagesIndexed: number
-  /** Messages successfully embedded for semantic search (0 when no embedder was supplied or embedding failed). */
-  messagesEmbedded: number
 }
 
 const DEFAULT_PER_CHAT = 100
@@ -171,23 +130,11 @@ export async function collectMessages(
     chatNames.delete(chatId)
   }
   let messagesIndexed = 0
-  let messagesEmbedded = 0
   const startedAt = Date.now()
   const deadline =
     typeof options.budgetMs === 'number' && options.budgetMs > 0
       ? startedAt + options.budgetMs
       : null
-  const inlineBudget = inlineEmbedMax()
-
-  if (options.embedder) {
-    try {
-      pruneStaleEmbeddings(options.embedder.modelLabel)
-    } catch (error: any) {
-      log.warn('embed.prune_failed', {
-        error: error?.message ?? String(error),
-      })
-    }
-  }
 
   for (const [chatId, chatName] of chatNames) {
     if (deadline && Date.now() >= deadline) {
@@ -234,21 +181,10 @@ export async function collectMessages(
       }
     })
     messagesIndexed += upsertMessages(rows)
-    // Only a bounded slice is embedded inline. The remainder joins the
-    // backlog the background worker drains in idle batches, so a foreground
-    // collect stays fast and the index still converges on full coverage.
-    const inlineRows = rows.slice(0, Math.max(0, inlineBudget))
-    messagesEmbedded += await embedAndStore(inlineRows, options.embedder)
     await yieldToEventLoop()
   }
 
-  // Embedding coverage is repaired by the background worker (see
-  // ./embedding-worker.ts), which embeds the backlog in small idle batches
-  // with a persisted watermark. It deliberately does NOT run here: a
-  // foreground request that sweeps thousands of unembedded messages is what
-  // pushed `collect_messages` past the MCP request timeout, and the worker
-  // reaches the same coverage without blocking anyone.
-  return { chatsScanned: chatNames.size, messagesIndexed, messagesEmbedded }
+  return { chatsScanned: chatNames.size, messagesIndexed }
 }
 
 /**
@@ -310,55 +246,6 @@ export async function embedMissingBatch(
       break
     }
     if (i + batchSize < missing.length) {
-      await yieldToEventLoop()
-    }
-  }
-  return embedded
-}
-
-/**
- * Batch-embed a chat's collected messages and store the resulting vectors,
- * when an Embedder was supplied. Embedding is best-effort: any failure
- * (model unavailable, offline, OOM, etc.) is caught and logged, never
- * thrown — messages are already durably stored via upsertMessages by the
- * time this runs, so a failed embed only means that batch stays
- * keyword-only, not that collection itself failed.
- *
- * @param rows - Messages already upserted this batch.
- * @param embedder - Injected embedder, or undefined to skip embedding.
- * @returns Number of messages successfully embedded and stored.
- */
-async function embedAndStore(
-  rows: MessageRecord[],
-  embedder: Embedder | undefined,
-): Promise<number> {
-  if (!embedder || rows.length === 0) {
-    return 0
-  }
-  let embedded = 0
-  const batchSize = embedBatchSize()
-  for (let i = 0; i < rows.length; i += batchSize) {
-    const batch = rows.slice(i, i + batchSize)
-    try {
-      const vectors = await embedder.embed(
-        batch.map((row) => normalizeEmbedText(row.text)),
-      )
-      embedded += upsertEmbeddings(
-        batch.map((row, j) => ({
-          messageId: row.messageId,
-          vector: vectors[j],
-        })),
-        embedder.modelLabel,
-      )
-    } catch (error: any) {
-      log.warn('embed.failed', {
-        error: error?.message ?? String(error),
-        count: batch.length,
-        remaining: rows.length - i,
-      })
-      break
-    }
-    if (i + batchSize < rows.length) {
       await yieldToEventLoop()
     }
   }

@@ -6,12 +6,13 @@
  * a background task that competes with the foreground work makes both slower,
  * and on a memory-tight machine it pushes the foreground into swap.
  *
- * Two signals decide whether a background batch may run:
- *   - the machine load average, so the batch waits while the machine is busy;
- *   - the process priority, so the batch yields to whatever else is running.
+ * The machine load average decides whether a background batch may run, so the
+ * batch waits while the machine is busy. The low priority belongs to the
+ * embedding child process (./embedding-child.ts): an unprivileged process can
+ * lower its own priority but not raise it again.
  */
 
-import { cpus, loadavg, setPriority } from 'node:os'
+import { cpus, loadavg } from 'node:os'
 
 /**
  * The default load average above which the machine counts as busy.
@@ -51,42 +52,4 @@ export function isMachineIdle(maxLoad?: number): boolean {
  */
 export function currentLoad(): number {
   return loadavg()[0] ?? 0
-}
-
-/**
- * Run a task at a low process priority and restore the priority afterwards.
- *
- * The scheduler then prefers whatever the user is doing, and the background
- * batch only gets the CPU that is genuinely free. The priority is restored
- * even when the task throws, so a failed batch cannot leave the whole server
- * deprioritized.
- *
- * @param task - The work to run.
- * @param priority - The nice value to use while the task runs.
- * @returns Whatever the task returns.
- */
-export async function withLowPriority<T>(
-  task: () => Promise<T>,
-  priority = 10,
-): Promise<T> {
-  let changed = false
-  try {
-    setPriority(process.pid, priority)
-    changed = true
-  } catch {
-    // Lowering the priority is an optimization, not a requirement: a platform
-    // that refuses it must not stop the background work.
-  }
-  try {
-    return await task()
-  } finally {
-    if (changed) {
-      try {
-        setPriority(process.pid, 0)
-      } catch {
-        // The priority stays lowered until the process exits; the next batch
-        // restores it again.
-      }
-    }
-  }
 }

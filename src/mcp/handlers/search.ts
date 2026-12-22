@@ -196,15 +196,13 @@ export function applyConversationDiversity<T extends SearchResult>(
 
 /**
  * Handle `collect_messages` — explicit bulk fetch of recent messages from
- * one or more LINE conversations into the local search index, batch-
- * embedding each chat's messages with the default embedder along the way
- * (best-effort — see ../search/collector.ts's embedAndStore for the
- * failure-never-blocks-collection guarantee). The only tool allowed to
+ * one or more LINE conversations into the local search index. It stores text;
+ * the background embedding worker adds the vectors. The only tool allowed to
  * bulk-fetch across chats; runs exactly once per call.
  *
  * @param service - Resumed LineProtocolService.
  * @param args - Tool arguments.
- * @returns MCP tool result summarizing what was indexed and embedded.
+ * @returns MCP tool result summarizing what was indexed.
  */
 export async function handleCollectMessages(
   service: LineProtocolService,
@@ -213,7 +211,6 @@ export async function handleCollectMessages(
   const summary = await collectMessages(service, {
     chatIds: args.chatIds,
     perChat: args.perChat,
-    embedder: getDefaultEmbedder(),
   })
   return {
     content: [{ type: 'text' as const, text: jsonText(summary) }],

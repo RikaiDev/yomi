@@ -16,8 +16,7 @@
  *
  * A third, separate mechanism lives in ./embedding-worker.ts: the semantic
  * vectors for already-indexed messages are produced by a background worker
- * in small idle batches, so neither the catch-up nor a foreground tool call
- * ever pays for the whole embedding backlog.
+ * in small idle batches. The capture paths here store text only.
  *
  * Only one process writes the index at a time (see ./capture-lock.ts); the
  * others stand down so two instances never duplicate the work or race on
@@ -33,7 +32,7 @@ import { listBoxesByRecency } from '../line/core/message-box-recency.js'
 import type { LineProtocolService } from '../line/core/service.js'
 import { createCliLogger } from '../util/log.js'
 import { acquireCaptureLock } from './capture-lock.js'
-import { collectMessages } from './collector.js'
+import { type CollectMessagesSummary, collectMessages } from './collector.js'
 import type { Embedder } from './embedder.js'
 import { startEmbeddingWorker } from './embedding-worker.js'
 import {
@@ -87,6 +86,26 @@ async function selectChatsNeedingCatchup(
 }
 
 /**
+ * Read the conversations that moved since the last run.
+ *
+ * @param service - Resumed LineProtocolService.
+ * @param chatIds - Chats to read. An empty list reads nothing: to
+ *   collectMessages an empty list means every conversation.
+ * @returns What was read.
+ */
+export async function catchUp(
+  service: LineProtocolService,
+  chatIds: string[],
+): Promise<CollectMessagesSummary> {
+  if (chatIds.length === 0) return { chatsScanned: 0, messagesIndexed: 0 }
+  return collectMessages(service, {
+    chatIds,
+    perChat: CATCHUP_PER_CHAT,
+    budgetMs: CATCHUP_BUDGET_MS,
+  })
+}
+
+/**
  * Resolve the chat MID a parsed LINE message belongs to. Group/room messages
  * are keyed by their `to`; 1:1 (toType 0) messages are keyed by the peer (the
  * party that is not the authenticated user).
@@ -129,17 +148,11 @@ export async function startCapture(
 
   try {
     const chatIds = await selectChatsNeedingCatchup(service)
-    const summary = await collectMessages(service, {
-      chatIds: chatIds.length > 0 ? chatIds : undefined,
-      perChat: CATCHUP_PER_CHAT,
-      embedder,
-      budgetMs: CATCHUP_BUDGET_MS,
-    })
+    const summary = await catchUp(service, chatIds)
     log.info('capture.catchup', {
       chatsTargeted: chatIds.length,
       chatsScanned: summary.chatsScanned,
       messagesIndexed: summary.messagesIndexed,
-      messagesEmbedded: summary.messagesEmbedded,
     })
     // The graph starts out empty after a fresh install, so the first full
     // derivation runs right after the startup catch-up.
@@ -197,8 +210,6 @@ export async function startCapture(
       await collectMessages(service, {
         chatIds,
         perChat: LIVE_PER_CHAT,
-        embedder,
-        skipBackfill: true,
       })
     } catch (error: any) {
       log.warn('capture.index_failed', {

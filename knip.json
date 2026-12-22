@@ -9,6 +9,7 @@
     "src/cli/query.ts",
     "src/cli/work-item.ts",
     "src/version.ts",
+    "src/search/embedding-child.ts",
     "scripts/*.mjs",
     "src/**/*.test.ts"
   ],

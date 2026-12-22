@@ -336,7 +336,7 @@ Yomi provides 51 MCP tools. Large read results use [TOON](https://github.com/too
 | Tool | What it does |
 | --- | --- |
 | `search_messages` | Search indexed messages across conversations (keyword + semantic when available). Returns which mode was used. |
-| `collect_messages` | Index messages into the local DB and build embeddings for semantic search. |
+| `collect_messages` | Index messages into the local DB. Embeddings for semantic search are added in the background. |
 
 ### Privacy / scope (local, no LINE login needed)
 
@@ -361,7 +361,7 @@ LINE has no cross-conversation search. Yomi builds a local one in a gitignored S
 
 Search combines keyword search (FTS5/bm25, bigram-preprocessed for CJK) and, when embeddings exist, semantic search. Results are fused with Reciprocal Rank Fusion. The response `mode` reports which methods were used.
 
-Semantic search uses `Xenova/bge-small-zh-v1.5` via transformers.js. Embedding inference runs locally on CPU.
+Semantic search uses `onnx-community/embeddinggemma-2-ONNX` via transformers.js. Embedding inference runs locally on CPU, in a separate process, while the machine is idle.
 
 **One-time model download:** the first `collect_messages` or `search_messages` may download the model (~90 MB) from HuggingFace and cache it locally. After that, search runs offline. The download carries no message content and no LINE data. For an air-gapped setup, pre-populate the transformers.js cache before first search.
 

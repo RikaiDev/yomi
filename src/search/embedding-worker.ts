@@ -27,12 +27,8 @@
 import { createCliLogger } from '../util/log.js'
 import { embedMissingBatch } from './collector.js'
 import type { Embedder } from './embedder.js'
-import {
-  currentLoad,
-  isMachineIdle,
-  withLowPriority,
-} from './idle-resources.js'
-import { getEmbeddingBacklog } from './store.js'
+import { currentLoad, isMachineIdle } from './idle-resources.js'
+import { getEmbeddingBacklog, pruneStaleEmbeddings } from './store.js'
 
 const log = createCliLogger('Yomi')
 
@@ -178,9 +174,7 @@ export function startEmbeddingWorker(
         schedule()
         return
       }
-      const embedded = await withLowPriority(() =>
-        embedMissingBatch(embedder, batchSize),
-      )
+      const embedded = await embedMissingBatch(embedder, batchSize)
       consecutiveFailures = 0
       backoffMs = intervalMs
       if (embedded > 0) {
@@ -208,6 +202,11 @@ export function startEmbeddingWorker(
     timer.unref?.()
   }
 
+  try {
+    pruneStaleEmbeddings(embedder.modelLabel)
+  } catch (error: any) {
+    log.warn('embed.prune_failed', { error: error?.message ?? String(error) })
+  }
   schedule()
   log.info('embedder.worker_started', {
     batchSize,

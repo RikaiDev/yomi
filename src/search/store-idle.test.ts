@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { isMachineIdle, withLowPriority } from './idle-resources.js'
+import { isMachineIdle } from './idle-resources.js'
 import { openDatabase } from './sqlite.js'
 import {
   getEmbeddingBacklog,
@@ -178,9 +178,4 @@ test('the machine counts as busy when the load average is above the threshold', 
   // idle; both are how the worker decides whether to run a batch.
   expect(isMachineIdle(0)).toBe(false)
   expect(isMachineIdle(Number.POSITIVE_INFINITY)).toBe(true)
-})
-
-test('a low priority task restores the priority afterwards', async () => {
-  const result = await withLowPriority(async () => 'done')
-  expect(result).toBe('done')
 })

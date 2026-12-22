@@ -1,9 +1,10 @@
 import { expect, test } from 'bun:test'
 
 import {
-  DefaultEmbedder,
+  embedTexts,
+  planBatches,
   setEmbeddingRuntimeForTesting,
-} from './default-embedder.js'
+} from './embedding-model.js'
 
 /**
  * The tokenizer must be told to pad and truncate.
@@ -31,8 +32,7 @@ test('every batch call pads and truncates the tokenizer input', async () => {
   })
 
   try {
-    const embedder = new DefaultEmbedder()
-    const vectors = await embedder.embed(['短', '長一點的文字內容測試'])
+    const vectors = await embedTexts(['短', '長一點的文字內容測試'])
     expect(vectors).toHaveLength(2)
     expect(vectors[0]).toHaveLength(4)
 
@@ -44,29 +44,38 @@ test('every batch call pads and truncates the tokenizer input', async () => {
   }
 })
 
-test('a query vector is padded and truncated as well', async () => {
-  const seen: { options?: Record<string, unknown> }[] = []
+test('a long text never pads the short ones, and no text is lost', () => {
+  const texts = [
+    '長'.repeat(2000),
+    ...Array(20).fill('短訊息'),
+    '中'.repeat(400),
+  ]
+  const batches = planBatches(texts)
+  expect(batches.flat().sort((a, b) => a - b)).toEqual(texts.map((_, i) => i))
+  expect(batches).toContainEqual([0])
+  for (const batch of batches) {
+    const longest = Math.max(...batch.map((index) => texts[index].length))
+    expect(batch.length).toBeLessThanOrEqual(8)
+    expect(batch.length === 1 || batch.length * longest <= 1000).toBe(true)
+  }
+})
+
+test('vectors come back in the order of the input', async () => {
+  let lengths: number[] = []
   setEmbeddingRuntimeForTesting({
-    async tokenizer(_texts: string[], options?: Record<string, unknown>) {
-      seen.push({ options })
-      return { input_ids: [[1, 2, 3]] }
+    async tokenizer(texts: string[]) {
+      lengths = texts.map((text) => text.length)
+      return {}
     },
     async model() {
       return {
-        sentence_embedding: {
-          dims: [1, 4],
-          data: new Float32Array([0, 1, 0, 1]),
-        },
+        sentence_embedding: { dims: [lengths.length, 1], data: [...lengths] },
       }
     },
   })
-
   try {
-    const embedder = new DefaultEmbedder()
-    const vector = await embedder.embedQuery('簽到表')
-    expect(vector).toHaveLength(4)
-    expect(seen[0].options?.padding).toBe(true)
-    expect(seen[0].options?.truncation).toBe(true)
+    const texts = ['x'.repeat(900), 'x', 'x'.repeat(700), 'xx']
+    expect(await embedTexts(texts)).toEqual([[900], [1], [700], [2]])
   } finally {
     setEmbeddingRuntimeForTesting(null)
   }
