@@ -7,13 +7,10 @@ struct ChatsDetailView: View {
     @ObservedObject var state: AppState
     @Environment(\.colorScheme) private var effectiveColorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let showSettings: Bool
-    var onCloseSettings: () -> Void
+    let page: YomiMainTab
+    var onOpenPage: (YomiMainTab) -> Void
     var onOpenLogin: () -> Void
     var onAskAboutChat: (String) -> Void
-    var onOpenCopilot: () -> Void
-    var onOpenIntegrations: () -> Void
-    var onOpenSettings: () -> Void
     @State private var conversationSearch = ""
     @State private var searchMatchIndex = 0
 
@@ -54,6 +51,10 @@ struct ChatsDetailView: View {
         return attentionChats + state.chats.filter { !priorityIds.contains($0.id) }
     }
 
+    private var showSettings: Bool { page == .settings }
+
+    private var showsBriefing: Bool { page == .chats && state.selectedChatId == nil }
+
     var selectedChat: LineChatItem? {
         if let id = state.selectedChatId {
             return state.chats.first(where: { $0.id == id })
@@ -72,6 +73,7 @@ struct ChatsDetailView: View {
         HStack(spacing: 0) {
             if let work = state.activeWorkContext {
                 WorkModeView(state: state, work: work)
+                    .yomiBelowTitlebar()
             } else {
                 // Left Column: Chat List (Attention First)
                 VStack(spacing: 0) {
@@ -80,6 +82,7 @@ struct ChatsDetailView: View {
                         // Attention vs All Filter Pills
                         HStack(spacing: 6) {
                             Button(action: {
+                                onOpenPage(.chats)
                                 withAnimation(MaterialMotion.standard(reduceMotion: reduceMotion)) {
                                     if state.showAttentionOnly && state.selectedChatId != nil {
                                         state.selectedChatId = nil
@@ -97,9 +100,9 @@ struct ChatsDetailView: View {
                                         .lineLimit(1)
                                     if !attentionChats.isEmpty {
                                         Text("\(attentionChats.count)")
-                                            .font(.system(size: 11, weight: .bold))
+                                            .font(.system(size: 12, weight: .bold))
                                             .foregroundColor(
-                                                state.showAttentionOnly ? EnterpriseTheme.selectedText : EnterpriseTheme.accent
+                                                state.showAttentionOnly ? EnterpriseTheme.selectedText : EnterpriseTheme.accentForeground
                                             )
                                             .padding(.horizontal, 5)
                                             .padding(.vertical, 1)
@@ -118,6 +121,7 @@ struct ChatsDetailView: View {
                             .buttonStyle(PlainButtonStyle())
 
                             Button(action: {
+                                onOpenPage(.chats)
                                 withAnimation(MaterialMotion.standard(reduceMotion: reduceMotion)) {
                                     if !state.showAttentionOnly && state.selectedChatId != nil {
                                         state.selectedChatId = nil
@@ -212,6 +216,7 @@ struct ChatsDetailView: View {
 
                     if state.showAttentionOnly && normalizedSearchQuery.isEmpty {
                         Button {
+                            onOpenPage(.chats)
                             withAnimation(MaterialMotion.standard(reduceMotion: reduceMotion)) {
                                 state.selectedChatId = nil
                             }
@@ -220,12 +225,12 @@ struct ChatsDetailView: View {
                                 Image(systemName: "rectangle.grid.1x2.fill")
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundColor(
-                                        state.selectedChatId == nil
-                                            ? EnterpriseTheme.selectedText : EnterpriseTheme.accent
+                                        showsBriefing
+                                            ? EnterpriseTheme.selectedText : EnterpriseTheme.accentForeground
                                     )
                                     .frame(width: 32, height: 32)
                                     .background(
-                                        state.selectedChatId == nil
+                                        showsBriefing
                                             ? EnterpriseTheme.accent : EnterpriseTheme.accent.opacity(0.12)
                                     )
                                     .clipShape(RoundedRectangle(cornerRadius: 7))
@@ -234,16 +239,16 @@ struct ChatsDetailView: View {
                                     Text(state.i18n.t("briefing_today"))
                                         .font(.system(size: 13, weight: .semibold))
                                         .foregroundColor(
-                                            state.selectedChatId == nil
+                                            showsBriefing
                                                 ? EnterpriseTheme.selectedText : EnterpriseTheme.text)
                                     Text(
                                         String(
                                             format: state.i18n.t("briefing_attention_count"),
                                             attentionChats.count)
                                     )
-                                    .font(.system(size: 11))
+                                    .font(.system(size: 12))
                                     .foregroundColor(
-                                        state.selectedChatId == nil
+                                        showsBriefing
                                             ? EnterpriseTheme.selectedSecondaryText
                                             : EnterpriseTheme.secondaryText)
                                 }
@@ -251,13 +256,13 @@ struct ChatsDetailView: View {
                                 Image(systemName: "chevron.right")
                                     .font(.system(size: 10, weight: .semibold))
                                     .foregroundColor(
-                                        state.selectedChatId == nil
+                                        showsBriefing
                                             ? EnterpriseTheme.selectedSecondaryText : .secondary)
                             }
                             .padding(.horizontal, 10)
                             .frame(height: 52)
                             .background(
-                                state.selectedChatId == nil
+                                showsBriefing
                                     ? EnterpriseTheme.selected : EnterpriseTheme.raisedSurface
                             )
                             .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -282,7 +287,7 @@ struct ChatsDetailView: View {
                             Spacer()
                             Image(systemName: "exclamationmark.triangle")
                                 .font(.system(size: EnterpriseTheme.Typography.stateIcon, weight: .semibold))
-                                .foregroundColor(EnterpriseTheme.accent)
+                                .foregroundColor(EnterpriseTheme.accentForeground)
                             Text(state.i18n.t("chat_load_failed"))
                                 .font(.system(size: EnterpriseTheme.Typography.status, weight: .semibold))
                                 .foregroundColor(.primary)
@@ -360,7 +365,7 @@ struct ChatsDetailView: View {
                             Spacer()
                             Image(systemName: "checkmark.circle.fill")
                                 .font(.system(size: EnterpriseTheme.Typography.stateIcon))
-                                .foregroundColor(.green.opacity(0.85))
+                                .foregroundColor(EnterpriseTheme.positive)
 
                             VStack(spacing: 4) {
                                 Text(state.i18n.t("all_caught_up"))
@@ -378,7 +383,7 @@ struct ChatsDetailView: View {
                             }) {
                                 Text(state.i18n.t("show_all_chats"))
                                     .font(.system(size: EnterpriseTheme.Typography.action, weight: .semibold))
-                                    .foregroundColor(EnterpriseTheme.accent)
+                                    .foregroundColor(EnterpriseTheme.accentForeground)
                                     .padding(.horizontal, 12)
                                     .frame(minHeight: EnterpriseTheme.Typography.actionHitHeight)
                                     .padding(.vertical, 4)
@@ -410,7 +415,7 @@ struct ChatsDetailView: View {
                                     ChatRowView(
                                         state: state,
                                         item: item,
-                                        isSelected: state.selectedChatId == item.id,
+                                        isSelected: page == .chats && state.selectedChatId == item.id,
                                         searchQuery: conversationSearch.trimmingCharacters(in: .whitespacesAndNewlines),
                                         onSelect: {
                                             openChat(item.id, markRead: true)
@@ -428,7 +433,7 @@ struct ChatsDetailView: View {
                     }
 
                     Divider().opacity(0.3)
-                    Button(action: onOpenSettings) {
+                    Button(action: { onOpenPage(showSettings ? .chats : .settings) }) {
                         HStack(spacing: 10) {
                             UserAvatarView(pictureUrl: state.pictureUrl, displayName: state.displayName, mid: state.mid)
                             VStack(alignment: .leading, spacing: 2) {
@@ -438,19 +443,20 @@ struct ChatsDetailView: View {
                                     .lineLimit(1)
                                 Text(
                                     state.hasLoadedChatsOnce
-                                        ? state.i18n.f("inbox_chat_count", state.chats.count) : state.i18n.t("inbox_loading_chats"))
-                                    .font(.system(size: 11))
-                                    .foregroundColor(.secondary)
+                                        ? state.i18n.f("inbox_chat_count", state.chats.count) : state.i18n.t("inbox_loading_chats")
+                                )
+                                .font(.system(size: 12))
+                                .foregroundColor(.secondary)
                             }
                             Spacer()
                             if !showSettings {
                                 Circle()
-                                    .fill(state.isConnected ? Color.green : Color.secondary)
+                                    .fill(state.isConnected ? EnterpriseTheme.positive : Color.secondary)
                                     .frame(width: 7, height: 7)
                             }
                             Image(systemName: showSettings ? "xmark" : "chevron.right")
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundColor(showSettings ? EnterpriseTheme.accent : .secondary)
+                                .foregroundColor(showSettings ? EnterpriseTheme.accentForeground : .secondary)
                         }
                         .padding(.horizontal, 12)
                         .frame(height: 54)
@@ -464,7 +470,7 @@ struct ChatsDetailView: View {
                 // The window content extends into the transparent titlebar. Keep
                 // only the sidebar controls clear of macOS traffic lights; the
                 // main canvas stays visually continuous with the titlebar.
-                .padding(.top, 36)
+                .padding(.top, EnterpriseTheme.Layout.titlebarSafeInset)
                 .frame(width: EnterpriseTheme.conversationListWidth)
                 .background(EnterpriseTheme.surface)
 
@@ -472,8 +478,28 @@ struct ChatsDetailView: View {
 
                 // Right Column: Conversation Detail & Messages
                 ZStack(alignment: .bottomTrailing) {
-                    if showSettings {
-                        SettingsDetailView(state: state, onOpenLogin: onOpenLogin, onBack: onCloseSettings)
+                    if page == .settings {
+                        SettingsDetailView(
+                            state: state,
+                            onOpenLogin: onOpenLogin,
+                            onOpenIntegrations: { onOpenPage(.integrations) },
+                            onBack: { onOpenPage(.chats) })
+                    } else if page == .integrations {
+                        YomiPane(
+                            title: state.i18n.t("tab_integrations"),
+                            backLabel: state.i18n.t("integrations_back_to_settings"),
+                            onBack: { onOpenPage(.settings) }
+                        ) {
+                            IntegrationsDetailView(state: state)
+                        }
+                    } else if page == .copilot {
+                        YomiPane(
+                            title: state.i18n.t("tab_copilot"),
+                            backLabel: state.i18n.t("settings_back_to_conversations"),
+                            onBack: { onOpenPage(.chats) }
+                        ) {
+                            CopilotDetailView(state: state)
+                        }
                     } else if state.workPreview != nil {
                         WorkPreviewView(state: state)
                     } else if let chat = selectedChat {
@@ -481,7 +507,7 @@ struct ChatsDetailView: View {
                             state: state,
                             chat: chat,
                             onAskAboutChat: onAskAboutChat,
-                            onOpenYomi: onOpenCopilot
+                            onOpenYomi: { onOpenPage(.copilot) }
                         )
                         .id(chat.id)
                     } else {
@@ -491,11 +517,11 @@ struct ChatsDetailView: View {
                             onSelect: { item in
                                 openChat(item.id, markRead: true)
                             },
-                            onOpenYomi: onOpenCopilot
+                            onOpenYomi: { onOpenPage(.copilot) }
                         )
                     }
 
-                    if !showSettings {
+                    if page == .chats {
                         YomiGuardiansWatermark()
                             .padding(.trailing, 34)
                             .padding(.bottom, 76)
@@ -504,7 +530,7 @@ struct ChatsDetailView: View {
                 // Keep the detail header below the transparent titlebar's toolbar
                 // controls. The sidebar applies the same inset independently for
                 // its traffic-light safe zone.
-                .padding(.top, 36)
+                .padding(.top, EnterpriseTheme.Layout.titlebarSafeInset)
             }
         }
         .onAppear {
@@ -530,6 +556,7 @@ struct ChatsDetailView: View {
     }
 
     private func openChat(_ id: String, markRead: Bool) {
+        onOpenPage(.chats)
         if state.selectedChatId != id {
             NotificationCenter.default.post(name: .yomiWillSwitchChat, object: nil)
         }
@@ -599,7 +626,7 @@ private struct BriefingView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 12))
                     } else if attentionChats.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
-                            Image(systemName: "checkmark.circle.fill").foregroundColor(.green).font(.system(size: 28))
+                            Image(systemName: "checkmark.circle.fill").foregroundColor(EnterpriseTheme.positive).font(.system(size: 28))
                             Text(state.i18n.t("briefing_empty_title")).font(.system(size: 16, weight: .semibold))
                             Text(state.i18n.t("briefing_empty_detail"))
                                 .font(.system(size: 13)).foregroundColor(.secondary)
@@ -620,7 +647,7 @@ private struct BriefingView: View {
                                             HStack(spacing: 6) {
                                                 Text(item.title).font(.system(size: 14, weight: .semibold))
                                                 Text(item.attentionEvaluation.tier.label)
-                                                    .font(.system(size: 11, weight: .medium))
+                                                    .font(.system(size: 12, weight: .medium))
                                                     .foregroundColor(tierColor(item.attentionEvaluation.tier))
                                             }
                                             Text(item.localizedAttentionReason(using: state.i18n))
@@ -662,7 +689,7 @@ private struct BriefingView: View {
                     HStack(spacing: 6) {
                         YomiGuardiansMark(size: 16)
                         Text(state.i18n.t("yomi_assign")).font(.system(size: 13, weight: .semibold))
-                        Text("⌘J").font(.system(size: 10, weight: .medium)).foregroundColor(.secondary)
+                        Text("⌘J").font(.system(size: 12, weight: .medium)).foregroundColor(.secondary)
                     }
                     .padding(.horizontal, 10)
                     .frame(height: 38)
@@ -719,7 +746,7 @@ private struct AmbientObservationsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "waveform.path.ecg.rectangle").foregroundColor(EnterpriseTheme.accent)
+                Image(systemName: "waveform.path.ecg.rectangle").foregroundColor(EnterpriseTheme.accentForeground)
                 Text(state.i18n.t("ambient_observer_title"))
                     .font(.system(size: 17, weight: .semibold))
                 Spacer()
@@ -744,7 +771,7 @@ private struct AmbientObservationsSection: View {
                                         .font(.system(size: 12, weight: .semibold))
                                         .foregroundColor(
                                             candidate.responseState == "waiting"
-                                                ? EnterpriseTheme.accent : EnterpriseTheme.attentionKnow
+                                                ? EnterpriseTheme.accentForeground : EnterpriseTheme.attentionKnow
                                         )
                                         .padding(.horizontal, 7)
                                         .frame(height: 24)
@@ -822,7 +849,11 @@ struct IntegrationsDetailView: View {
     @ObservedObject var state: AppState
 
     var body: some View {
-        IdeIntegrationSheetView(state: state, onClose: {})
-            .padding(10)
+        MaterialScrollView {
+            IntegrationsView(state: state)
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 28)
+                .padding(.vertical, 22)
+        }
     }
 }

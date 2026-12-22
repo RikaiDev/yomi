@@ -64,7 +64,10 @@ struct AudioMessageView: View {
                 Image(systemName: controller.isPlaying ? "pause.fill" : "play.fill")
                     .frame(width: 34, height: 34)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.plain)
+            .foregroundColor(EnterpriseTheme.onAccent)
+            .background(EnterpriseTheme.accent, in: Circle())
+            .opacity(data == nil ? 0.45 : 1)
             .disabled(data == nil)
             VStack(alignment: .leading, spacing: 3) {
                 Text(msg.fileName ?? state.i18n.t("message_audio"))
@@ -202,7 +205,7 @@ struct LineMediaContentView: View {
                             .font(.system(size: 13, weight: .medium))
                         Text(state.i18n.t("image_retry"))
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(EnterpriseTheme.accent)
+                            .foregroundColor(EnterpriseTheme.accentForeground)
                     }
                     .foregroundColor(.secondary)
                     .frame(width: 190, height: 110)
@@ -232,7 +235,7 @@ struct LineMediaContentView: View {
         } else if msg.mediaType == "call" {
             HStack(spacing: 8) {
                 Image(systemName: "phone.fill")
-                    .foregroundColor(EnterpriseTheme.accent)
+                    .foregroundColor(EnterpriseTheme.accentForeground)
                 Text(localizedDesktopMessagePreview(msg.text, using: state.i18n))
                     .font(.system(size: 14, weight: .medium))
             }
@@ -280,7 +283,7 @@ private struct MessageEventRow: View {
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(.secondary)
                     Text(msg.displayTimeString)
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundColor(.secondary.opacity(0.65))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
@@ -346,6 +349,7 @@ struct ChatMessageBubbleRow: View {
             LinkifiedMessageText(
                 value: localizedText,
                 color: msg.isSelf ? .white : .primary,
+                isOnAccent: msg.isSelf,
                 mentionRanges: msg.mentionRanges ?? [],
                 emojiRanges: msg.emojiRanges ?? []
             )
@@ -384,7 +388,7 @@ struct ChatMessageBubbleRow: View {
                             .font(.system(size: 9, weight: .semibold))
                     }
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(EnterpriseTheme.accent)
+                    .foregroundColor(EnterpriseTheme.accentForeground)
                 }
                 .buttonStyle(.plain)
                 .disabled(threadReplies.isEmpty)
@@ -427,7 +431,7 @@ struct ChatMessageBubbleRow: View {
                         .multilineTextAlignment(.center)
                         .textSelection(.enabled)
                     Text(msg.displayTimeString)
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundColor(.secondary.opacity(0.65))
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
@@ -549,7 +553,7 @@ struct ThreadInspectorView: View {
                                         .font(.system(size: 12, weight: .semibold))
                                     Spacer()
                                     Text(reply.displayTimeString)
-                                        .font(.system(size: 11))
+                                        .font(.system(size: 12))
                                         .foregroundColor(.secondary)
                                         .lineLimit(1)
                                         .fixedSize(horizontal: true, vertical: false)
@@ -642,6 +646,8 @@ private final class InlineEmojiImageStore {
 struct LinkifiedMessageText: NSViewRepresentable {
     let value: String
     let color: Color
+    /// The bubble is filled with the accent, so an accent link would vanish.
+    var isOnAccent = false
     var mentionRanges: [MessageTextRange] = []
     var emojiRanges: [MessageEmojiRange] = []
 
@@ -650,7 +656,7 @@ struct LinkifiedMessageText: NSViewRepresentable {
     }
 
     private var linkColor: NSColor {
-        NSColor(EnterpriseTheme.accent)
+        isOnAccent ? foregroundColor : NSColor(EnterpriseTheme.accentForeground)
     }
 
     fileprivate func attributedString(emojiImages: [String: NSImage] = [:]) -> NSAttributedString {
@@ -666,7 +672,7 @@ struct LinkifiedMessageText: NSViewRepresentable {
             guard range.location >= 0, range.length > 0, NSMaxRange(range) <= result.length else { continue }
             result.addAttributes(
                 [
-                    .foregroundColor: NSColor.systemBlue,
+                    .foregroundColor: linkColor,
                     .font: NSFont.systemFont(ofSize: 15, weight: .semibold),
                 ],
                 range: range

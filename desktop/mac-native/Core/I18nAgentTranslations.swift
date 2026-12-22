@@ -83,11 +83,15 @@ enum I18nAgentTranslations {
             "agent_prompt_summarize_chat": "請分析並總結我與「%@」的最新對話重點與重要事項",
             "agent_prompt_chat_request": "目前對話：%1$@；使用者請 Yomi 處理：%2$@%3$@",
             "agent_prompt_attached_files": "；使用者附上本機檔案：%@",
-            "agent_prompt_codex_preamble": "請直接完成以下任務，並以平易近人的繁體中文回覆使用者。不要朗讀或解釋 skill、MCP、索引、app-server、repo 載入等內部機制；只說目前成果、需要的選擇或真正的阻礙。\n\n使用者交代：%@",
+            "agent_prompt_codex_preamble":
+                "請直接完成以下任務，並以平易近人的繁體中文回覆使用者。不要朗讀或解釋 skill、MCP、索引、app-server、repo 載入等內部機制；只說目前成果、需要的選擇或真正的阻礙。\n\n使用者交代：%@",
             "agent_prompt_line_context": "\n\n【使用者即時 LINE 對話解密紀錄與狀態】:\n%@",
-            "agent_prompt_local_cli": "你是 Yomi，專為 macOS 設計的 LINE E2EE 智慧助理。目前使用者為 %1$@ (MID: %2$@)。%3$@\n\n使用者指令/提問: %4$@\n\n請根據上述 LINE 訊息與狀況，提供精準、直接且專業的繁體中文分析與建議：",
-            "agent_prompt_work_next_step": "執行 Yomi 工作 %1$@：%2$@\n下一步：%3$@\n來源對話：%4$@（chatId: %5$@）\n來源素材：\n%6$@\n\n請直接使用 Yomi MCP 的 get_chat_messages 與 get_message_media 讀取上述 LINE 素材；不得要求使用者下載、複製或重新附加已存在於 Yomi 的內容。先產出可供使用者確認的成果；任何發訊息或外部寫入仍須明確核准。",
-            "work_share_brief": "# %1$@\n\nWork ID: %2$@\n狀態：%3$@\n來源：%4$@（%5$ld 則訊息）\n發起人：%6$@\n負責人：%7$@\n協作人：%8$@\n外部對象：%9$@\n交付物：%10$@\n待確認：%11$@\n下一步：%12$@\n\n## Yomi LINE resource pointers\n%13$@\n\n若已連接 Yomi MCP，請用 get_chat_messages / get_message_media 直接讀取完整來源；否則使用一併分享的附件。不要要求使用者重新下載或附加。",
+            "agent_prompt_local_cli":
+                "你是 Yomi，專為 macOS 設計的 LINE E2EE 智慧助理。目前使用者為 %1$@ (MID: %2$@)。%3$@\n\n使用者指令/提問: %4$@\n\n請根據上述 LINE 訊息與狀況，提供精準、直接且專業的繁體中文分析與建議：",
+            "agent_prompt_work_next_step":
+                "執行 Yomi 工作 %1$@：%2$@\n下一步：%3$@\n來源對話：%4$@（chatId: %5$@）\n來源素材：\n%6$@\n\n請直接使用 Yomi MCP 的 get_chat_messages 與 get_message_media 讀取上述 LINE 素材；不得要求使用者下載、複製或重新附加已存在於 Yomi 的內容。先產出可供使用者確認的成果；任何發訊息或外部寫入仍須明確核准。",
+            "work_share_brief":
+                "# %1$@\n\nWork ID: %2$@\n狀態：%3$@\n來源：%4$@（%5$ld 則訊息）\n發起人：%6$@\n負責人：%7$@\n協作人：%8$@\n外部對象：%9$@\n交付物：%10$@\n待確認：%11$@\n下一步：%12$@\n\n## Yomi LINE resource pointers\n%13$@\n\n若已連接 Yomi MCP，請用 get_chat_messages / get_message_media 直接讀取完整來源；否則使用一併分享的附件。不要要求使用者重新下載或附加。",
         ],
         .en: [
             "agent_health_ready": "● Signed in and ready",
@@ -119,8 +123,10 @@ enum I18nAgentTranslations {
             "agent_request_accepted": "Yomi got it and is continuing",
             "agent_request_declined": "You declined this request; Yomi is adjusting",
             "agent_local_line_record": "[Local LINE live record]\n",
-            "agent_local_cli_unavailable": "The local AI CLI (such as agy / claude / codex) isn't ready or its session has expired. Check that you're signed in from the terminal.",
-            "agent_line_not_connected": "Not connected to a LINE account yet. Click “Connect LINE Account” in the menu bar to sign in first.",
+            "agent_local_cli_unavailable":
+                "The local AI CLI (such as agy / claude / codex) isn't ready or its session has expired. Check that you're signed in from the terminal.",
+            "agent_line_not_connected":
+                "Not connected to a LINE account yet. Click “Connect LINE Account” in the menu bar to sign in first.",
             "agent_no_recent_messages": "No recent messages were found, or the chat is empty.",
             "agent_node_missing": "Can't find a local Node.js runtime. Make sure Node.js is installed.",
             "agent_run_mjs_missing": "Can't find Yomi's run.mjs script.",
@@ -140,7 +146,8 @@ enum I18nAgentTranslations {
             "agent_reading_requested_data": "Yomi is reading the data you asked for",
             "agent_turn_started": "Yomi has started working",
             "agent_error": "Yomi ran into a problem: %@",
-            "agent_inactivity_timeout": "Yomi waited more than two minutes for an outside response and stopped this run. Please try again; your conversation and drafts are still here.",
+            "agent_inactivity_timeout":
+                "Yomi waited more than two minutes for an outside response and stopped this run. Please try again; your conversation and drafts are still here.",
             "elicitation_default_message": "Yomi needs your confirmation.",
             "elicitation_needs_reply": "%@ needs your answer",
             "approval_request_title": "Codex requests: %@",
@@ -167,11 +174,15 @@ enum I18nAgentTranslations {
             "agent_prompt_summarize_chat": "Analyze and summarize the key points and important items in my latest conversation with “%@”.",
             "agent_prompt_chat_request": "Current chat: %1$@. The user asks Yomi to: %2$@%3$@",
             "agent_prompt_attached_files": "; the user attached local files: %@",
-            "agent_prompt_codex_preamble": "Complete the following task directly and reply to the user in plain, friendly English. Don't read out or explain internal mechanics such as skills, MCP, indexing, the app-server or loading the repo; only tell the user what you have achieved, any choice they need to make, or what is genuinely blocking you.\n\nThe user's request: %@",
+            "agent_prompt_codex_preamble":
+                "Complete the following task directly and reply to the user in plain, friendly English. Don't read out or explain internal mechanics such as skills, MCP, indexing, the app-server or loading the repo; only tell the user what you have achieved, any choice they need to make, or what is genuinely blocking you.\n\nThe user's request: %@",
             "agent_prompt_line_context": "\n\n[The user's live, decrypted LINE conversations and status]:\n%@",
-            "agent_prompt_local_cli": "You are Yomi, a smart assistant for end-to-end encrypted LINE, built for macOS. The current user is %1$@ (MID: %2$@).%3$@\n\nThe user's instruction or question: %4$@\n\nBased on the LINE messages and situation above, give a precise, direct and professional analysis and recommendations in English:",
-            "agent_prompt_work_next_step": "Carry out Yomi work item %1$@: %2$@\nNext step: %3$@\nSource chat: %4$@ (chatId: %5$@)\nSource materials:\n%6$@\n\nRead the LINE materials above directly with the Yomi MCP tools get_chat_messages and get_message_media; do not ask the user to download, copy or re-attach content that already exists in Yomi. First produce a result the user can review; sending any message or writing anything externally still requires explicit approval.",
-            "work_share_brief": "# %1$@\n\nWork ID: %2$@\nStatus: %3$@\nSource: %4$@ (%5$ld messages)\nInitiator: %6$@\nOwner: %7$@\nCollaborators: %8$@\nExternal parties: %9$@\nDeliverables: %10$@\nOpen questions: %11$@\nNext step: %12$@\n\n## Yomi LINE resource pointers\n%13$@\n\nIf Yomi MCP is connected, read the full sources directly with get_chat_messages / get_message_media; otherwise use the attachments shared with this brief. Don't ask the user to download or attach anything again.",
+            "agent_prompt_local_cli":
+                "You are Yomi, a smart assistant for end-to-end encrypted LINE, built for macOS. The current user is %1$@ (MID: %2$@).%3$@\n\nThe user's instruction or question: %4$@\n\nBased on the LINE messages and situation above, give a precise, direct and professional analysis and recommendations in English:",
+            "agent_prompt_work_next_step":
+                "Carry out Yomi work item %1$@: %2$@\nNext step: %3$@\nSource chat: %4$@ (chatId: %5$@)\nSource materials:\n%6$@\n\nRead the LINE materials above directly with the Yomi MCP tools get_chat_messages and get_message_media; do not ask the user to download, copy or re-attach content that already exists in Yomi. First produce a result the user can review; sending any message or writing anything externally still requires explicit approval.",
+            "work_share_brief":
+                "# %1$@\n\nWork ID: %2$@\nStatus: %3$@\nSource: %4$@ (%5$ld messages)\nInitiator: %6$@\nOwner: %7$@\nCollaborators: %8$@\nExternal parties: %9$@\nDeliverables: %10$@\nOpen questions: %11$@\nNext step: %12$@\n\n## Yomi LINE resource pointers\n%13$@\n\nIf Yomi MCP is connected, read the full sources directly with get_chat_messages / get_message_media; otherwise use the attachments shared with this brief. Don't ask the user to download or attach anything again.",
         ],
         .ja: [
             "agent_health_ready": "● 認証済み・準備完了",
@@ -251,11 +262,15 @@ enum I18nAgentTranslations {
             "agent_prompt_summarize_chat": "「%@」との最新の会話の要点と重要事項を分析してまとめてください。",
             "agent_prompt_chat_request": "現在の会話：%1$@。ユーザーから Yomi への依頼：%2$@%3$@",
             "agent_prompt_attached_files": "；ユーザーが添付したローカルファイル：%@",
-            "agent_prompt_codex_preamble": "次のタスクを直接完了し、親しみやすい日本語でユーザーに返信してください。skill、MCP、インデックス、app-server、repo の読み込みといった内部の仕組みを読み上げたり説明したりしないでください。伝えるのは、現在の成果、ユーザーに必要な選択、または本当の障害だけにしてください。\n\nユーザーからの依頼：%@",
+            "agent_prompt_codex_preamble":
+                "次のタスクを直接完了し、親しみやすい日本語でユーザーに返信してください。skill、MCP、インデックス、app-server、repo の読み込みといった内部の仕組みを読み上げたり説明したりしないでください。伝えるのは、現在の成果、ユーザーに必要な選択、または本当の障害だけにしてください。\n\nユーザーからの依頼：%@",
             "agent_prompt_line_context": "\n\n【ユーザーのリアルタイムの復号済み LINE 会話記録と状態】:\n%@",
-            "agent_prompt_local_cli": "あなたは Yomi、macOS 向けに設計された LINE E2EE のスマートアシスタントです。現在のユーザーは %1$@ (MID: %2$@) です。%3$@\n\nユーザーの指示・質問: %4$@\n\n上記の LINE メッセージと状況に基づき、正確で率直かつ専門的な分析と提案を日本語で提供してください：",
-            "agent_prompt_work_next_step": "Yomi の作業 %1$@ を実行：%2$@\n次のステップ：%3$@\n出典の会話：%4$@（chatId: %5$@）\n出典資料：\n%6$@\n\n上記の LINE 資料は Yomi MCP の get_chat_messages と get_message_media で直接読み込んでください。Yomi にすでにある内容を、ユーザーにダウンロード・コピー・再添付させてはいけません。まずユーザーが確認できる成果物を作成してください。メッセージの送信や外部への書き込みには、引き続き明示的な承認が必要です。",
-            "work_share_brief": "# %1$@\n\nWork ID: %2$@\n状態：%3$@\n出典：%4$@（メッセージ %5$ld 件）\n依頼者：%6$@\n担当者：%7$@\n協力者：%8$@\n外部の相手：%9$@\n成果物：%10$@\n未確認：%11$@\n次のステップ：%12$@\n\n## Yomi LINE resource pointers\n%13$@\n\nYomi MCP に接続している場合は get_chat_messages / get_message_media で出典全体を直接読み込んでください。接続していない場合は、一緒に共有された添付ファイルを使ってください。ユーザーに再ダウンロードや再添付を求めないでください。",
+            "agent_prompt_local_cli":
+                "あなたは Yomi、macOS 向けに設計された LINE E2EE のスマートアシスタントです。現在のユーザーは %1$@ (MID: %2$@) です。%3$@\n\nユーザーの指示・質問: %4$@\n\n上記の LINE メッセージと状況に基づき、正確で率直かつ専門的な分析と提案を日本語で提供してください：",
+            "agent_prompt_work_next_step":
+                "Yomi の作業 %1$@ を実行：%2$@\n次のステップ：%3$@\n出典の会話：%4$@（chatId: %5$@）\n出典資料：\n%6$@\n\n上記の LINE 資料は Yomi MCP の get_chat_messages と get_message_media で直接読み込んでください。Yomi にすでにある内容を、ユーザーにダウンロード・コピー・再添付させてはいけません。まずユーザーが確認できる成果物を作成してください。メッセージの送信や外部への書き込みには、引き続き明示的な承認が必要です。",
+            "work_share_brief":
+                "# %1$@\n\nWork ID: %2$@\n状態：%3$@\n出典：%4$@（メッセージ %5$ld 件）\n依頼者：%6$@\n担当者：%7$@\n協力者：%8$@\n外部の相手：%9$@\n成果物：%10$@\n未確認：%11$@\n次のステップ：%12$@\n\n## Yomi LINE resource pointers\n%13$@\n\nYomi MCP に接続している場合は get_chat_messages / get_message_media で出典全体を直接読み込んでください。接続していない場合は、一緒に共有された添付ファイルを使ってください。ユーザーに再ダウンロードや再添付を求めないでください。",
         ],
     ]
 }

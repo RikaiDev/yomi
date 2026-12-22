@@ -22,7 +22,7 @@ struct AgentElicitationView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "questionmark.bubble.fill").foregroundColor(EnterpriseTheme.accent)
+                Image(systemName: "questionmark.bubble.fill").foregroundColor(EnterpriseTheme.accentForeground)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(i18n.f("elicitation_needs_reply", request.serverName)).font(.system(size: 13, weight: .semibold))
                     Text(request.message).font(.system(size: 12)).foregroundColor(.secondary)
@@ -35,10 +35,10 @@ struct AgentElicitationView: View {
             ForEach(request.fields) { field in fieldView(field) }
 
             HStack {
-                Button(i18n.t("decline")) { onRespond("decline", [:]) }.buttonStyle(.bordered)
+                Button(i18n.t("decline")) { onRespond("decline", [:]) }.buttonStyle(.yomiSecondary)
                 Spacer()
                 Button(i18n.t("continue")) { onRespond("accept", responseContent) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.yomiPrimary)
                     .disabled(!requiredFieldsAreComplete)
             }
         }
@@ -57,12 +57,12 @@ struct AgentElicitationView: View {
             } else if !field.options.isEmpty {
                 Picker("", selection: textBinding(field.name)) {
                     ForEach(field.options, id: \.self) { Text($0).tag($0) }
-                }.labelsHidden()
+                }.labelsHidden().yomiMenuPicker()
             } else {
                 TextField(field.description ?? field.title, text: textBinding(field.name)).textFieldStyle(.roundedBorder)
             }
             if let description = field.description, field.type != "boolean" {
-                Text(description).font(.system(size: 10.5)).foregroundColor(.secondary)
+                Text(description).font(.system(size: 12)).foregroundColor(.secondary)
             }
         }
     }
@@ -113,9 +113,9 @@ struct AgentApprovalView: View {
             }
             if let command = request.command, !command.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(i18n.t("approval_will_run")).font(.system(size: 10.5, weight: .semibold)).foregroundColor(.secondary)
+                    Text(i18n.t("approval_will_run")).font(.system(size: 12, weight: .semibold)).foregroundColor(.secondary)
                     Text(command)
-                        .font(.system(size: 11.5, design: .monospaced))
+                        .font(.system(size: 12, design: .monospaced))
                         .textSelection(.enabled)
                         .lineLimit(4)
                 }
@@ -124,20 +124,20 @@ struct AgentApprovalView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 7))
             }
             if let cwd = request.cwd, !cwd.isEmpty {
-                Label(cwd, systemImage: "folder").font(.system(size: 10.5)).foregroundColor(.secondary).textSelection(.enabled)
+                Label(cwd, systemImage: "folder").font(.system(size: 12)).foregroundColor(.secondary).textSelection(.enabled)
             }
             if let reason = request.reason, !reason.isEmpty {
-                Text(reason).font(.system(size: 11.5)).foregroundColor(.secondary)
+                Text(reason).font(.system(size: 12)).foregroundColor(.secondary)
             }
             HStack {
-                Button(i18n.t("decline")) { onDecision("decline") }.buttonStyle(.bordered)
+                Button(i18n.t("decline")) { onDecision("decline") }.buttonStyle(.yomiSecondary)
                 Spacer()
-                Button(i18n.t("approval_allow_once")) { onDecision("accept") }.buttonStyle(.bordered)
+                Button(i18n.t("approval_allow_once")) { onDecision("accept") }.buttonStyle(.yomiPrimary)
                 if request.canAcceptForSession {
-                    Button(i18n.t("approval_allow_session")) { onDecision("acceptForSession") }.buttonStyle(.borderedProminent)
+                    Button(i18n.t("approval_allow_session")) { onDecision("acceptForSession") }.buttonStyle(.yomiSecondary)
                 }
                 if request.persistentRuleKey != nil {
-                    Button(i18n.t("approval_allow_always_readonly")) { onDecision("acceptPermanently") }.buttonStyle(.borderedProminent)
+                    Button(i18n.t("approval_allow_always_readonly")) { onDecision("acceptPermanently") }.buttonStyle(.yomiSecondary)
                 }
             }
         }

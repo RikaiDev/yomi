@@ -210,10 +210,6 @@ struct YomiLoginPageView: View {
                 Spacer()
 
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(i18n.t("login_workspace_eyebrow"))
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(EnterpriseTheme.accent)
-
                     Text(i18n.t("login_workspace_title"))
                         .font(.system(size: 27, weight: .bold))
                         .foregroundColor(EnterpriseTheme.text)
@@ -231,7 +227,7 @@ struct YomiLoginPageView: View {
                 HStack(alignment: .top, spacing: 9) {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 11, weight: .semibold))
-                        .foregroundColor(EnterpriseTheme.accent)
+                        .foregroundColor(EnterpriseTheme.accentForeground)
                         .padding(.top, 2)
                     Text(i18n.t("login_workspace_security"))
                         .font(.system(size: 12))
@@ -247,9 +243,6 @@ struct YomiLoginPageView: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text(i18n.t("login_eyebrow"))
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(EnterpriseTheme.accent)
                     Spacer()
                     Menu {
                         ForEach(AppLanguage.allCases) { language in
@@ -415,9 +408,9 @@ struct EnterprisePhoneInputView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "lock.fill")
                         .font(.system(size: 10.5))
-                        .foregroundColor(EnterpriseTheme.accent)
+                        .foregroundColor(EnterpriseTheme.accentForeground)
                     Text(i18n.t("login_security_note"))
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 12))
                         .foregroundColor(EnterpriseTheme.secondaryText)
                 }
                 .padding(.leading, 2)
@@ -457,7 +450,7 @@ struct EnterpriseRequestingView: View {
         VStack(spacing: 18) {
             ZStack {
                 Circle()
-                    .stroke(Color.white.opacity(0.1), lineWidth: 3)
+                    .stroke(EnterpriseTheme.hairline, lineWidth: 3)
                     .frame(width: 52, height: 52)
                 ProgressView()
                     .scaleEffect(1.1)
@@ -498,7 +491,7 @@ struct EnterprisePinDisplayView: View {
                 ForEach(Array(pin), id: \.self) { char in
                     Text(String(char))
                         .font(.system(size: 32, weight: .bold, design: .monospaced))
-                        .foregroundColor(EnterpriseTheme.accent)
+                        .foregroundColor(EnterpriseTheme.accentForeground)
                         .frame(width: 52, height: 64)
                         .background(
                             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -533,11 +526,11 @@ struct EnterprisePinDisplayView: View {
             HStack(spacing: 8) {
                 if waitingApproval {
                     Circle()
-                        .fill(Color.green)
+                        .fill(EnterpriseTheme.positive)
                         .frame(width: 7, height: 7)
                     Text(i18n.t("login_approval_progress"))
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.green)
+                        .foregroundColor(EnterpriseTheme.positive)
                 } else {
                     Image(systemName: "timer")
                         .font(.system(size: 12))
@@ -559,7 +552,7 @@ struct EnterpriseStepRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Text(step)
-                .font(.system(size: 11, weight: .bold, design: .rounded))
+                .font(.system(size: 12, weight: .bold, design: .rounded))
                 .foregroundColor(.white)
                 .frame(width: 18, height: 18)
                 .background(Circle().fill(Color.secondary.opacity(0.6)))
@@ -581,11 +574,11 @@ struct EnterpriseSuccessView: View {
         VStack(spacing: 16) {
             ZStack {
                 Circle()
-                    .fill(Color.green.opacity(0.16))
+                    .fill(EnterpriseTheme.positive.opacity(0.16))
                     .frame(width: 60, height: 60)
                 Image(systemName: "checkmark.shield.fill")
                     .font(.system(size: 30, weight: .semibold))
-                    .foregroundColor(.green)
+                    .foregroundColor(EnterpriseTheme.positive)
             }
 
             VStack(spacing: 5) {
@@ -620,7 +613,7 @@ struct EnterpriseFailureView: View {
                     .frame(width: 54, height: 54)
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 26, weight: .semibold))
-                    .foregroundColor(EnterpriseTheme.accent)
+                    .foregroundColor(EnterpriseTheme.accentForeground)
             }
 
             VStack(spacing: 4) {

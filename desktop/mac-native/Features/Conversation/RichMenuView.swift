@@ -94,7 +94,7 @@ struct BuddyRichMenuView: View {
                 Divider().opacity(0.35)
                 HStack(spacing: 8) {
                     Text(menu.label)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                     Spacer()

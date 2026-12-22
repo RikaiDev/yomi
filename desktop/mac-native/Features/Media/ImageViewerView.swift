@@ -97,7 +97,7 @@ struct ImageViewerView: View {
                             Text(I18n.shared.t("copy_recognized_text"))
                                 .font(.system(size: 12, weight: .semibold))
                         }
-                        .foregroundColor(EnterpriseTheme.accent)
+                        .foregroundColor(EnterpriseTheme.accentForeground)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
                         .background(EnterpriseTheme.accent.opacity(0.12))
@@ -110,7 +110,7 @@ struct ImageViewerView: View {
                 if showCopiedAlert {
                     Text(copyFeedbackText)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.green)
+                        .foregroundColor(EnterpriseTheme.positive)
                         .transition(.opacity)
                 }
 
@@ -144,8 +144,9 @@ struct ImageViewerView: View {
                             Button(I18n.shared.t("ocr_select_all")) {
                                 copyRecognizedText()
                             }
-                            .font(.system(size: 11))
-                            .buttonStyle(.link)
+                            .font(.system(size: 12))
+                            .buttonStyle(.plain)
+                            .foregroundColor(EnterpriseTheme.accentForeground)
                         }
 
                         if recognizedText.isEmpty {
@@ -159,7 +160,7 @@ struct ImageViewerView: View {
                                     .textSelection(.enabled)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .padding(8)
-                                    .background(Color.white.opacity(0.04))
+                                    .background(EnterpriseTheme.quietFill)
                                     .cornerRadius(6)
                             }
                         }

@@ -20,14 +20,14 @@ struct WorkPreviewView: View {
                     HStack(alignment: .top, spacing: 14) {
                         Image(systemName: "briefcase.fill")
                             .font(.system(size: 20))
-                            .foregroundColor(EnterpriseTheme.accent)
+                            .foregroundColor(EnterpriseTheme.accentForeground)
                             .frame(width: 44, height: 44)
                             .background(EnterpriseTheme.accent.opacity(0.1))
                             .clipShape(RoundedRectangle(cornerRadius: 10))
                         VStack(alignment: .leading, spacing: 5) {
                             Text(state.i18n.t("work_preview_detected"))
                                 .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(EnterpriseTheme.accent)
+                                .foregroundColor(EnterpriseTheme.accentForeground)
                             Text(draft.title)
                                 .font(.system(size: 24, weight: .bold))
                         }
@@ -92,7 +92,7 @@ struct WorkPreviewView: View {
                                     Text(state.i18n.t("work_status_in_progress")).tag("in_progress")
                                     Text(state.i18n.t("work_status_waiting_reply")).tag("waiting_reply")
                                 }
-                                .labelsHidden().frame(maxWidth: 460, alignment: .leading)
+                                .labelsHidden().yomiMenuPicker().frame(maxWidth: 460, alignment: .leading)
                             }
                             previewEditorField(
                                 state.i18n.t("work_field_next_step"), placeholder: state.i18n.t("work_field_next_step_hint"),
@@ -123,15 +123,16 @@ struct WorkPreviewView: View {
                         ForEach(draft.materials) { material in
                             HStack(spacing: 10) {
                                 Image(systemName: material.isAttachment ? "paperclip" : "text.bubble")
-                                    .foregroundColor(EnterpriseTheme.accent)
+                                    .foregroundColor(EnterpriseTheme.accentForeground)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(
                                         material.text ?? material.ocrText ?? material.mediaType
-                                            ?? state.i18n.t("work_material_line_message"))
-                                        .font(.system(size: 13, weight: .medium))
-                                        .lineLimit(2)
+                                            ?? state.i18n.t("work_material_line_message")
+                                    )
+                                    .font(.system(size: 13, weight: .medium))
+                                    .lineLimit(2)
                                     Text(String(format: state.i18n.t("work_material_message_id"), material.messageId))
-                                        .font(.system(size: 10, design: .monospaced))
+                                        .font(.system(size: 12, design: .monospaced))
                                         .foregroundColor(.secondary)
                                 }
                                 Spacer()
@@ -210,7 +211,7 @@ struct WorkPreviewView: View {
                     }
                 }
                 .padding(32)
-                .frame(maxWidth: 900, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -309,7 +310,7 @@ struct WorkModeView: View {
 
                     Text(state.i18n.t("work_mode_title"))
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(EnterpriseTheme.accent)
+                        .foregroundColor(EnterpriseTheme.accentForeground)
 
                     Spacer()
 
@@ -333,7 +334,7 @@ struct WorkModeView: View {
                     if !work.openQuestions.isEmpty {
                         Text("·")  // i18n-harness: allow - typographic separator, identical in every locale
                         Text(String(format: state.i18n.t("work_open_questions_pending"), work.openQuestions.count))
-                            .foregroundColor(EnterpriseTheme.accent)
+                            .foregroundColor(EnterpriseTheme.accentForeground)
                     }
                 }
                 .font(.system(size: 12))
@@ -361,7 +362,7 @@ struct WorkModeView: View {
                                     Text(state.i18n.t("work_suggested_next_action"))
                                         .font(.system(size: 12, weight: .bold))
                                 }
-                                .foregroundColor(EnterpriseTheme.accent)
+                                .foregroundColor(EnterpriseTheme.accentForeground)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
                                 .background(EnterpriseTheme.accent.opacity(0.12))
@@ -373,7 +374,7 @@ struct WorkModeView: View {
                                     HStack(spacing: 6) {
                                         ProgressView().controlSize(.small)
                                         Text(state.i18n.t("work_action_running"))
-                                            .font(.system(size: 11.5, weight: .medium))
+                                            .font(.system(size: 12, weight: .medium))
                                             .foregroundColor(.secondary)
                                     }
                                 }
@@ -405,22 +406,6 @@ struct WorkModeView: View {
                                     .font(.system(size: 12))
                                     .foregroundColor(EnterpriseTheme.secondaryText)
                                 Spacer()
-                                Button(action: { state.executeActiveWorkNextStep(using: .yomiZeroConfig) }) {
-                                    HStack(spacing: 6) {
-                                        Image(systemName: "sparkles")
-                                            .font(.system(size: 12, weight: .bold))
-                                        Text(state.i18n.t("work_run_now"))
-                                            .font(.system(size: 12.5, weight: .semibold))
-                                    }
-                                    .foregroundColor(EnterpriseTheme.selectedText)
-                                    .padding(.horizontal, 14)
-                                    .frame(height: 32)
-                                    .background(EnterpriseTheme.selected)
-                                    .clipShape(RoundedRectangle(cornerRadius: 7))
-                                }
-                                .buttonStyle(.plain)
-                                .disabled(state.isAiThinking)
-                                .opacity(state.isAiThinking ? 0.6 : 1.0)
                             }
                         }
                         .padding(18)
@@ -434,10 +419,10 @@ struct WorkModeView: View {
                             HStack {
                                 Label(state.i18n.t("work_activity_title"), systemImage: "clock.arrow.circlepath")
                                     .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(EnterpriseTheme.accent)
+                                    .foregroundColor(EnterpriseTheme.accentForeground)
                                 Spacer()
                                 Text(String(format: state.i18n.t("work_activity_count"), work.activity.count))
-                                    .font(.system(size: 11))
+                                    .font(.system(size: 12))
                                     .foregroundColor(EnterpriseTheme.secondaryText)
                             }
 
@@ -464,7 +449,7 @@ struct WorkModeView: View {
                                                 .foregroundColor(EnterpriseTheme.text)
                                                 .textSelection(.enabled)
                                             Text(activityDate(entry.occurredAt))
-                                                .font(.system(size: 11))
+                                                .font(.system(size: 12))
                                                 .foregroundColor(EnterpriseTheme.secondaryText)
                                         }
                                         Spacer()
@@ -476,7 +461,7 @@ struct WorkModeView: View {
                                         if state.isAiThinking { ProgressView().controlSize(.small) }
                                         Text(state.codexStatus.isEmpty ? state.i18n.t("work_agent_analyzing") : state.codexStatus)
                                             .font(.system(size: 12, weight: .medium))
-                                            .foregroundColor(EnterpriseTheme.accent)
+                                            .foregroundColor(EnterpriseTheme.accentForeground)
                                     }
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 6)
@@ -501,11 +486,11 @@ struct WorkModeView: View {
                             HStack {
                                 Label(state.i18n.t("work_open_questions_title"), systemImage: "checklist")
                                     .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(EnterpriseTheme.accent)
+                                    .foregroundColor(EnterpriseTheme.accentForeground)
                                 Spacer()
                                 Text(String(format: state.i18n.t("work_open_questions_count"), work.openQuestions.count))
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundColor(EnterpriseTheme.accent)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundColor(EnterpriseTheme.accentForeground)
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 2)
                                     .background(EnterpriseTheme.accent.opacity(0.12))
@@ -523,7 +508,7 @@ struct WorkModeView: View {
                                         HStack(spacing: 9) {
                                             Image(systemName: "circle")
                                                 .font(.system(size: 12))
-                                                .foregroundColor(EnterpriseTheme.accent)
+                                                .foregroundColor(EnterpriseTheme.accentForeground)
                                             Text(question)
                                                 .font(.system(size: 13, weight: .medium))
                                                 .foregroundColor(EnterpriseTheme.text)
@@ -548,7 +533,7 @@ struct WorkModeView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             Label(state.i18n.t("work_summary_title"), systemImage: "doc.text")
                                 .font(.system(size: 14, weight: .bold))
-                                .foregroundColor(EnterpriseTheme.accent)
+                                .foregroundColor(EnterpriseTheme.accentForeground)
 
                             VStack(alignment: .leading, spacing: 8) {
                                 metaRow(
@@ -580,10 +565,10 @@ struct WorkModeView: View {
                                 HStack {
                                     Label(state.i18n.t("work_source_materials"), systemImage: "paperclip")
                                         .font(.system(size: 14, weight: .bold))
-                                        .foregroundColor(EnterpriseTheme.accent)
+                                        .foregroundColor(EnterpriseTheme.accentForeground)
                                     Spacer()
                                     Text(String(format: state.i18n.t("work_materials_count"), work.materials.count))
-                                        .font(.system(size: 11))
+                                        .font(.system(size: 12))
                                         .foregroundColor(EnterpriseTheme.secondaryText)
                                 }
 
@@ -592,18 +577,19 @@ struct WorkModeView: View {
                                         HStack(spacing: 8) {
                                             Image(systemName: material.isAttachment ? "paperclip" : "text.bubble")
                                                 .font(.system(size: 11))
-                                                .foregroundColor(EnterpriseTheme.accent)
+                                                .foregroundColor(EnterpriseTheme.accentForeground)
                                                 .frame(width: 14)
                                             VStack(alignment: .leading, spacing: 2) {
                                                 Text(
                                                     material.text ?? material.ocrText ?? material.mediaType
-                                                        ?? state.i18n.t("work_material_line_message"))
-                                                    .font(.system(size: 12))
-                                                    .foregroundColor(EnterpriseTheme.text)
-                                                    .lineLimit(1)
+                                                        ?? state.i18n.t("work_material_line_message")
+                                                )
+                                                .font(.system(size: 12))
+                                                .foregroundColor(EnterpriseTheme.text)
+                                                .lineLimit(1)
                                                 if let sender = material.senderName {
                                                     Text(sender)
-                                                        .font(.system(size: 10))
+                                                        .font(.system(size: 12))
                                                         .foregroundColor(EnterpriseTheme.secondaryText)
                                                 }
                                             }
@@ -700,8 +686,8 @@ struct WorkModeView: View {
 
     private func statusBadge(_ status: String) -> some View {
         Text(statusLabel(status))
-            .font(.system(size: 11, weight: .semibold))
-            .foregroundColor(EnterpriseTheme.accent)
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundColor(EnterpriseTheme.accentForeground)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(EnterpriseTheme.accent.opacity(0.12))
@@ -713,7 +699,7 @@ struct WorkModeView: View {
             Image(systemName: icon)
                 .font(.system(size: 10))
             Text(text)
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
         }
         .foregroundColor(EnterpriseTheme.secondaryText)
         .padding(.horizontal, 8)
@@ -727,7 +713,7 @@ struct WorkModeView: View {
             Text(label)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(EnterpriseTheme.secondaryText)
-                .frame(width: 50, alignment: .leading)
+                .frame(width: 84, alignment: .leading)
             Text(value)
                 .font(.system(size: 12.5, weight: .regular))
                 .foregroundColor(EnterpriseTheme.text)
@@ -759,7 +745,7 @@ struct TrackingDetailView: View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: "waveform.path.ecg.rectangle")
-                    .foregroundColor(EnterpriseTheme.accent)
+                    .foregroundColor(EnterpriseTheme.accentForeground)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(candidate.chatName)
                         .font(.system(size: 13, weight: .medium))
@@ -771,7 +757,7 @@ struct TrackingDetailView: View {
                 Spacer()
                 Text(stateLabel)
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(EnterpriseTheme.accent)
+                    .foregroundColor(EnterpriseTheme.accentForeground)
                     .padding(.horizontal, 9)
                     .frame(height: 28)
                     .background(EnterpriseTheme.accent.opacity(0.1))
@@ -804,7 +790,7 @@ struct TrackingDetailView: View {
                                 VStack(alignment: .leading, spacing: 5) {
                                     Label(I18n.shared.t("tracking_image_text"), systemImage: "text.viewfinder")
                                         .font(.system(size: 12, weight: .semibold))
-                                        .foregroundColor(EnterpriseTheme.accent)
+                                        .foregroundColor(EnterpriseTheme.accentForeground)
                                     Text(ocr)
                                         .font(.system(size: 13, design: .monospaced))
                                         .textSelection(.enabled)
@@ -835,7 +821,7 @@ struct TrackingDetailView: View {
                 .foregroundColor(.secondary)
                 Spacer()
                 Button(I18n.shared.t("tracking_open_chat"), action: onOpenChat)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.yomiPrimary)
             }
             .padding(16)
         }
@@ -862,12 +848,12 @@ struct WorkItemsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Image(systemName: "checklist").foregroundColor(EnterpriseTheme.accent)
+                Image(systemName: "checklist").foregroundColor(EnterpriseTheme.accentForeground)
                 Text(state.i18n.t("work_items_title"))
                     .font(.system(size: 17, weight: .semibold))
                 Spacer()
                 Text(state.i18n.t("work_items_count").replacingOccurrences(of: "%d", with: String(activeItems.count)))
-                    .font(.system(size: 11, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.secondary)
             }
             ForEach(activeItems.prefix(8)) { item in
@@ -881,15 +867,15 @@ struct WorkItemsSection: View {
                                 .lineLimit(2)
                             Spacer()
                             Text(state.i18n.t("work_item_resolution_\(item.resolutionState)"))
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundColor(item.resolutionState == "open" ? EnterpriseTheme.accent : .secondary)
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(item.resolutionState == "open" ? EnterpriseTheme.accentForeground : .secondary)
                         }
                         HStack(spacing: 8) {
-                            Text(item.chatName).font(.system(size: 11.5, weight: .medium))
+                            Text(item.chatName).font(.system(size: 12, weight: .medium))
                             Text(state.i18n.t("work_item_owner_\(item.ownerState)"))
                             Text(Self.timeString(item.updatedAt))
                         }
-                        .font(.system(size: 10.5))
+                        .font(.system(size: 12))
                         .foregroundColor(.secondary)
                     }
                     .padding(10)

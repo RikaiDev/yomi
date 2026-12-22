@@ -3,6 +3,16 @@ import SwiftUI
 
 // MARK: - Native Focusable AppKit Text Field Wrapper
 
+/// AppKit draws the text cursor in the system accent unless the field editor is
+/// told otherwise, and SwiftUI's tint does not reach a wrapped field.
+private final class BrandCursorTextField: NSTextField {
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        (currentEditor() as? NSTextView)?.insertionPointColor = NSColor(EnterpriseTheme.accentForeground)
+        return accepted
+    }
+}
+
 struct FocusableTextField: NSViewRepresentable {
     var placeholder: String
     @Binding var text: String
@@ -11,7 +21,7 @@ struct FocusableTextField: NSViewRepresentable {
     var onHistoryNext: () -> String? = { nil }
 
     func makeNSView(context: Context) -> NSTextField {
-        let textField = NSTextField()
+        let textField = BrandCursorTextField()
         textField.placeholderString = placeholder
         textField.isBordered = false
         textField.drawsBackground = false
@@ -85,23 +95,23 @@ struct LocalAiEngineSelectorView: View {
             if showsHeader {
                 HStack {
                     Image(systemName: "cpu.fill")
-                        .foregroundColor(EnterpriseTheme.accent)
+                        .foregroundColor(EnterpriseTheme.accentForeground)
                     Text(state.i18n.t("ai_engine_section"))
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(.primary)
                     Spacer()
                     Text("Zero-Config Dynamic CLI")
-                        .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                        .foregroundColor(.green)
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundColor(EnterpriseTheme.positive)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
-                        .background(Color.green.opacity(0.12))
+                        .background(EnterpriseTheme.positive.opacity(0.12))
                         .clipShape(Capsule())
                 }
             }
 
             Text(state.i18n.t("ai_engine_desc"))
-                .font(.system(size: 11.5))
+                .font(.system(size: 12))
                 .foregroundColor(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
@@ -121,7 +131,7 @@ struct LocalAiEngineSelectorView: View {
                         HStack(spacing: 10) {
                             Image(systemName: provider.iconName)
                                 .font(.system(size: 14))
-                                .foregroundColor(isSelected ? EnterpriseTheme.accent : .secondary)
+                                .foregroundColor(isSelected ? EnterpriseTheme.accentForeground : .secondary)
                                 .frame(width: 22)
 
                             VStack(alignment: .leading, spacing: 2) {
@@ -132,7 +142,7 @@ struct LocalAiEngineSelectorView: View {
 
                                     if provider == .autoDetect {
                                         Text(state.i18n.t("provider_auto_badge"))
-                                            .font(.system(size: 9.5, weight: .bold))
+                                            .font(.system(size: 12, weight: .bold))
                                             .foregroundColor(.white)
                                             .padding(.horizontal, 5)
                                             .padding(.vertical, 1)
@@ -142,7 +152,7 @@ struct LocalAiEngineSelectorView: View {
                                 }
 
                                 Text(provider.subtitle)
-                                    .font(.system(size: 10.5))
+                                    .font(.system(size: 12))
                                     .foregroundColor(.secondary.opacity(0.8))
                                     .lineLimit(1)
                             }
@@ -150,12 +160,12 @@ struct LocalAiEngineSelectorView: View {
                             Spacer()
 
                             Text(health.displayText)
-                                .font(.system(size: 10.5, weight: .medium))
+                                .font(.system(size: 12, weight: .medium))
                                 .foregroundColor(health.color)
 
                             Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
                                 .font(.system(size: 14))
-                                .foregroundColor(isSelected ? EnterpriseTheme.accent : .secondary.opacity(0.4))
+                                .foregroundColor(isSelected ? EnterpriseTheme.accentForeground : .secondary.opacity(0.4))
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
@@ -173,7 +183,7 @@ struct LocalAiEngineSelectorView: View {
             }
         }
         .padding(14)
-        .background(Color.white.opacity(0.04))
+        .background(EnterpriseTheme.quietFill)
         .cornerRadius(10)
     }
 
@@ -191,11 +201,11 @@ struct PromptChip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 11.5, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundColor(isHovered ? .primary : .primary.opacity(0.85))
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(isHovered ? Color.white.opacity(0.12) : Color.white.opacity(0.06))
+                .background(isHovered ? EnterpriseTheme.quietFillHover : EnterpriseTheme.quietFill)
                 .clipShape(Capsule())
                 .overlay(
                     Capsule()

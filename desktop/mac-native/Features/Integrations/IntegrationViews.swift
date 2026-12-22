@@ -1,174 +1,127 @@
-import Cocoa
+import Foundation
 import SwiftUI
 
-// MARK: - 1-Click AI Integration Sheet Window (Claude & Codex Priority)
+/// A coding tool Yomi can be added to, and the file that tool reads.
+struct IdeIntegration: Identifiable {
+    let id: String
+    let name: String
+    let icon: String
+    /// Path below the home folder.
+    let configPath: String
 
-struct IdeIntegrationSheetView: View {
-    @ObservedObject var state: AppState
-    var onClose: () -> Void
-
-    @State private var statusMessage: String = ""
-    @State private var isDone: Bool = false
-
-    let integrations: [IdeIntegrationItem] = [
-        IdeIntegrationItem(
-            id: "claude-desktop", name: "Claude Desktop & Cowork", badge: "Primary", icon: "sparkles",
-            details: "Anthropic Claude Desktop + Yomi LINE Skill", isIntegrated: true),
-        IdeIntegrationItem(
-            id: "codex", name: "Codex Desktop & CLI", badge: "Primary", icon: "terminal.fill",
-            details: "OpenAI Codex Agent & Antigravity MCP Server", isIntegrated: true),
-        IdeIntegrationItem(
-            id: "cursor", name: "Cursor IDE", badge: "Ready", icon: "chevron.left.forwardslash.chevron.right",
-            details: "Cursor Composer & Agent Tools (~/.cursor/mcp.json)", isIntegrated: true),
-        IdeIntegrationItem(
-            id: "windsurf", name: "Windsurf (Cascade)", badge: "Ready", icon: "wind", details: "Codeium Windsurf MCP Config",
-            isIntegrated: true),
-        IdeIntegrationItem(
-            id: "cline", name: "VS Code (Cline / Roo)", badge: "Ready", icon: "macwindow", details: "VS Code Autonomous AI Agent Settings",
-            isIntegrated: true),
+    static let all: [IdeIntegration] = [
+        IdeIntegration(
+            id: "claude-desktop", name: "Claude Desktop & Cowork", icon: "sparkles",
+            configPath: "Library/Application Support/Claude/claude_desktop_config.json"),
+        IdeIntegration(id: "claude-cli", name: "Claude Code", icon: "terminal", configPath: ".claude.json"),
+        IdeIntegration(id: "codex", name: "Codex", icon: "terminal.fill", configPath: ".codex/config.toml"),
+        IdeIntegration(id: "cursor", name: "Cursor", icon: "chevron.left.forwardslash.chevron.right", configPath: ".cursor/mcp.json"),
+        IdeIntegration(id: "windsurf", name: "Windsurf", icon: "wind", configPath: ".codeium/windsurf/mcp_config.json"),
+        IdeIntegration(
+            id: "cline", name: "VS Code (Cline)", icon: "macwindow",
+            configPath: "Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json"),
+        IdeIntegration(
+            id: "roo-code", name: "VS Code (Roo Code)", icon: "macwindow",
+            configPath: "Library/Application Support/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/cline_mcp_settings.json"),
     ]
 
+    /// True only when the tool's own file names a Yomi server.
+    func isConfigured(home: URL) -> Bool {
+        guard let data = try? Data(contentsOf: home.appendingPathComponent(configPath)) else { return false }
+        if configPath.hasSuffix(".toml") {
+            let text = String(data: data, encoding: .utf8) ?? ""
+            return text.components(separatedBy: .newlines).contains {
+                $0.trimmingCharacters(in: .whitespaces) == "[mcp_servers.yomi]"
+            }
+        }
+        let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        return (root?["mcpServers"] as? [String: Any])?["yomi"] != nil
+    }
+
+    static func configuredIds() -> Set<String> {
+        let home = URL(fileURLWithPath: ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory())
+        return Set(all.filter { $0.isConfigured(home: home) }.map(\.id))
+    }
+}
+
+/// Lists the coding tools and adds Yomi to them. Used by the main window page
+/// and by the small window opened from the menu bar.
+struct IntegrationsView: View {
+    @ObservedObject var state: AppState
+    @State private var configured: Set<String> = []
+    @State private var statusMessage = ""
+
     var body: some View {
-        VStack(spacing: 18) {
-            // Header
-            HStack(spacing: 12) {
-                ZStack {
-                    Circle()
-                        .fill(EnterpriseTheme.accent.opacity(0.18))
-                        .frame(width: 44, height: 44)
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 20, weight: .semibold))
-                        .foregroundColor(EnterpriseTheme.accent)
-                }
+        VStack(alignment: .leading, spacing: 16) {
+            Text(state.i18n.t("integrations_subtitle"))
+                .font(.system(size: EnterpriseTheme.Typography.body))
+                .foregroundColor(EnterpriseTheme.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Claude & Codex Desktop Integration")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundColor(.primary)
-                    Text("Auto-configures Yomi LINE MCP server and injects Agent Skills.")
-                        .font(.system(size: 12))
-                        .foregroundColor(.secondary)
-                }
-
-                Spacer()
-            }
-
-            // Client Cards
-            VStack(spacing: 8) {
-                ForEach(integrations) { item in
-                    HStack(spacing: 11) {
-                        Image(systemName: item.icon)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(item.badge == "Primary" ? EnterpriseTheme.accent : .secondary)
-                            .frame(width: 22)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(item.name)
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundColor(.primary)
-
-                                if item.badge == "Primary" {
-                                    Text("Primary")
-                                        .font(.system(size: 9.5, weight: .bold))
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(EnterpriseTheme.accent)
-                                        .clipShape(Capsule())
-                                }
-                            }
-
-                            Text(item.details)
-                                .font(.system(size: 11))
-                                .foregroundColor(.secondary)
-                        }
-
-                        Spacer()
-
-                        HStack(spacing: 4) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.system(size: 12))
-                                .foregroundColor(.green)
-                            Text("Ready")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundColor(.green)
-                        }
+            VStack(spacing: 0) {
+                ForEach(IdeIntegration.all) { tool in
+                    row(tool)
+                    if tool.id != IdeIntegration.all.last?.id {
+                        Rectangle().fill(EnterpriseTheme.hairline).frame(height: 1).padding(.leading, 50)
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 7)
-                    .background(Color.white.opacity(item.badge == "Primary" ? 0.07 : 0.03))
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
             }
+            .yomiGroupedRows()
 
-            if !statusMessage.isEmpty {
-                Text(statusMessage)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(isDone ? .green : .primary)
-                    .multilineTextAlignment(.center)
-            }
-
-            // Action Buttons
             HStack(spacing: 10) {
-                Button(action: {
+                Text(statusMessage)
+                    .font(.system(size: EnterpriseTheme.Typography.micro))
+                    .foregroundColor(EnterpriseTheme.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button(state.i18n.t("integrations_copy_config")) {
                     state.copyMcpConfigSnippet()
-                    statusMessage = "Copied JSON configuration snippet to clipboard!"
-                }) {
-                    HStack(spacing: 6) {
-                        Image(systemName: "doc.on.doc")
-                        Text("Copy JSON Config")
-                    }
-                    .font(.system(size: 12.5, weight: .medium))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(Color.white.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    statusMessage = state.i18n.t("integrations_copied")
                 }
-                .buttonStyle(PlainButtonStyle())
-
-                Spacer()
-
-                Button(action: {
-                    state.perform1ClickMcpIntegration { success, msg in
+                .buttonStyle(.yomiSecondary)
+                Button(state.i18n.t(state.isIntegrating ? "integrations_configuring" : "integrations_configure_all")) {
+                    state.perform1ClickMcpIntegration { _, message in
                         Task { @MainActor in
-                            self.statusMessage = msg
-                            self.isDone = success
+                            statusMessage = message
+                            configured = IdeIntegration.configuredIds()
                         }
                     }
-                }) {
-                    HStack(spacing: 6) {
-                        if state.isIntegrating {
-                            ProgressView()
-                                .scaleEffect(0.8)
-                        } else {
-                            Image(systemName: "arrow.triangle.2.circlepath")
-                        }
-                        Text(state.isIntegrating ? "Configuring & Injecting Skills..." : "1-Click Auto Configure All")
-                    }
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundColor(.white)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
-                    .background(
-                        LinearGradient(
-                            gradient: Gradient(colors: [
-                                EnterpriseTheme.accent,
-                                EnterpriseTheme.accent.opacity(0.88),
-                            ]),
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .shadow(color: EnterpriseTheme.accent.opacity(0.35), radius: 6, x: 0, y: 2)
                 }
-                .buttonStyle(PlainButtonStyle())
+                .buttonStyle(.yomiPrimary)
                 .disabled(state.isIntegrating)
             }
-            .padding(.top, 4)
         }
-        .padding(24)
-        .frame(width: 450, height: 410)
+        .onAppear { configured = IdeIntegration.configuredIds() }
+    }
+
+    private func row(_ tool: IdeIntegration) -> some View {
+        let isConfigured = configured.contains(tool.id)
+        return HStack(spacing: 12) {
+            Image(systemName: tool.icon)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(EnterpriseTheme.secondaryText)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tool.name)
+                    .font(.system(size: EnterpriseTheme.Typography.body, weight: .semibold))
+                    .foregroundColor(EnterpriseTheme.text)
+                Text("~/" + tool.configPath)  // i18n-harness: allow - file path, identical in every locale
+                    .font(.system(size: EnterpriseTheme.Typography.micro))
+                    .foregroundColor(EnterpriseTheme.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer(minLength: 12)
+            Label(
+                state.i18n.t(isConfigured ? "integrations_ready" : "integrations_not_ready"),
+                systemImage: isConfigured ? "checkmark.circle.fill" : "circle"
+            )
+            .font(.system(size: EnterpriseTheme.Typography.micro, weight: .medium))
+            .foregroundColor(isConfigured ? EnterpriseTheme.positive : EnterpriseTheme.secondaryText)
+            .fixedSize()
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 50)
+        .accessibilityElement(children: .combine)
     }
 }

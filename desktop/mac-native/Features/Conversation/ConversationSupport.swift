@@ -157,7 +157,7 @@ struct CameraCapturePopover: View {
             } else {
                 CameraPreviewView(controller: controller).frame(width: 320, height: 220)
                 if let error = controller.errorMessage {
-                    Text(error).font(.system(size: 13)).foregroundColor(EnterpriseTheme.accent)
+                    Text(error).font(.system(size: 13)).foregroundColor(EnterpriseTheme.accentForeground)
                 }
                 HStack {
                     Button(i18n.t("cancel")) {
@@ -328,7 +328,7 @@ struct YomiCommandSurface: View {
                 .font(.system(size: 15, weight: .semibold))
             HStack(spacing: 6) {
                 Image(systemName: "bubble.left.fill")
-                    .foregroundColor(EnterpriseTheme.accent)
+                    .foregroundColor(EnterpriseTheme.accentForeground)
                 Text(i18n.f("current_chat_named", contextTitle))
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
@@ -345,12 +345,12 @@ struct YomiCommandSurface: View {
                 .accessibilityLabel(i18n.t("yomi_assign"))
             HStack {
                 Text(i18n.t("yomi_command_note"))
-                    .font(.system(size: 11))
+                    .font(.system(size: 12))
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button(i18n.t("hand_to_yomi"), action: onSubmit)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.yomiPrimary)
                     .keyboardShortcut(.defaultAction)
                     .disabled(prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -367,7 +367,7 @@ struct YomiConversationView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 7) {
-                Image(systemName: "sparkles").foregroundColor(EnterpriseTheme.accent)
+                Image(systemName: "sparkles").foregroundColor(EnterpriseTheme.accentForeground)
                 Text(state.i18n.t("yomi_talking_title"))
                     .font(.system(size: 14, weight: .semibold))
                 Text(state.i18n.f("yomi_context_named", contextTitle))

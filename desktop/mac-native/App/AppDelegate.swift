@@ -259,7 +259,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 onOpenChatSpotlight: { [weak self] in
                     self?.openMainWindow()
                 }
-            ))
+            )
+            .yomiThemed())
         self.panel.delegate = self
 
         self.statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -451,21 +452,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         if integrationWindow == nil {
             let win = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 450, height: 410),
+                contentRect: NSRect(x: 0, y: 0, width: 560, height: 560),
                 styleMask: [.titled, .closable],
                 backing: .buffered,
                 defer: false
             )
-            win.title = "Claude & Codex Desktop Integration"
+            win.title = state.i18n.t("tab_integrations")
             win.isReleasedWhenClosed = false
             win.delegate = self
-            win.center()
             win.contentViewController = NSHostingController(
-                rootView: IdeIntegrationSheetView(
-                    state: state,
-                    onClose: { [weak self] in
-                        self?.integrationWindow?.orderOut(nil)
-                    })
+                rootView: IntegrationsView(state: state)
+                    .padding(24)
+                    .frame(width: 560)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .background(EnterpriseTheme.canvas)
+                    .yomiThemed()
             )
             self.integrationWindow = win
         }
@@ -492,6 +493,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.contentViewController = NSHostingController(
             rootView: YomiLoginPageView(viewModel: loginViewModel)
                 .preferredColorScheme(state.appearance.colorScheme)
+                .yomiThemed()
         )
         window.level = .normal
         window.makeKeyAndOrderFront(nil)

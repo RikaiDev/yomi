@@ -7,11 +7,15 @@ struct SettingsDetailView: View {
     @ObservedObject var state: AppState
     @ObservedObject private var updater = DesktopUpdateManager.shared
     var onOpenLogin: () -> Void
+    var onOpenIntegrations: () -> Void
     var onBack: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            navigationBar
+        YomiPane(
+            title: state.i18n.t("settings_title"),
+            backLabel: state.i18n.t("settings_back_to_conversations"),
+            onBack: onBack
+        ) {
             ScrollViewReader { proxy in
                 MaterialScrollView {
                     VStack(alignment: .leading, spacing: 22) {
@@ -24,36 +28,13 @@ struct SettingsDetailView: View {
                         aboutSection
                         Spacer(minLength: 24)
                     }
-                    .frame(maxWidth: 680)
+                    .frame(maxWidth: .infinity)
                     .padding(.horizontal, 28)
                     .padding(.top, 22)
-                    .frame(maxWidth: .infinity)
                 }
                 .onAppear { proxy.scrollTo("settings-top", anchor: .top) }
             }
         }
-        .background(EnterpriseTheme.canvas)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onExitCommand(perform: onBack)
-    }
-
-    private var navigationBar: some View {
-        HStack(spacing: 10) {
-            Button(action: onBack) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 34, height: 34)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(state.i18n.t("settings_back_to_conversations"))
-            Text(state.i18n.t("settings_title")).font(.system(size: 18, weight: .bold))
-            Spacer()
-        }
-        .padding(.horizontal, 18)
-        .frame(height: 58)
-        .background(EnterpriseTheme.canvas)
-        .overlay(alignment: .bottom) { Divider().opacity(0.28) }
     }
 
     private var accountSection: some View {
@@ -64,7 +45,7 @@ struct SettingsDetailView: View {
                     Text(state.displayName.isEmpty ? state.i18n.t("not_connected") : state.displayName)
                         .font(.system(size: 15, weight: .semibold))
                     HStack(spacing: 5) {
-                        Circle().fill(state.isConnected ? Color.green : Color.secondary).frame(width: 7, height: 7)
+                        Circle().fill(state.isConnected ? EnterpriseTheme.positive : Color.secondary).frame(width: 7, height: 7)
                         Text(state.isConnected ? state.i18n.t("settings_connected") : state.i18n.t("settings_not_connected"))
                             .font(.system(size: 13)).foregroundColor(.secondary)
                     }
@@ -73,10 +54,10 @@ struct SettingsDetailView: View {
                 HStack(spacing: 0) {
                     if state.isConnected {
                         Button(state.i18n.t("settings_sign_out")) { state.signOut() }
-                            .buttonStyle(.bordered).tint(EnterpriseTheme.accent)
+                            .buttonStyle(.yomiSecondary)
                     } else {
                         Button(state.i18n.t("settings_connect_line")) { onOpenLogin() }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.yomiPrimary)
                     }
                 }
                 .frame(width: 180, alignment: .trailing)
@@ -91,13 +72,13 @@ struct SettingsDetailView: View {
             settingsRow(state.i18n.t("settings_appearance"), icon: "circle.lefthalf.filled") {
                 Picker("", selection: $state.appearance) {
                     ForEach(AppAppearance.allCases) { value in Text(value.label(using: state.i18n)).tag(value) }
-                }.labelsHidden().pickerStyle(.menu).frame(width: 150)
+                }.labelsHidden().yomiMenuPicker().frame(width: 150, alignment: .trailing)
             }
             rowDivider
             settingsRow(state.i18n.t("settings_language"), icon: "globe") {
                 Picker("", selection: $state.i18n.currentLanguage) {
                     ForEach(AppLanguage.allCases) { value in Text(value.displayName).tag(value) }
-                }.labelsHidden().pickerStyle(.menu).frame(width: 150)
+                }.labelsHidden().yomiMenuPicker().frame(width: 150, alignment: .trailing)
             }
         }
     }
@@ -107,7 +88,7 @@ struct SettingsDetailView: View {
             settingsRow(state.i18n.t("settings_sync_frequency"), icon: "arrow.triangle.2.circlepath") {
                 Picker("", selection: $state.syncMode) {
                     ForEach(SyncMode.allCases) { value in Text(value.localizedLabel(using: state.i18n)).tag(value) }
-                }.labelsHidden().pickerStyle(.menu).frame(width: 150)
+                }.labelsHidden().yomiMenuPicker().frame(width: 150, alignment: .trailing)
             }
             rowDivider
             settingsRow(state.i18n.t("settings_notifications"), icon: "bell") {
@@ -147,14 +128,24 @@ struct SettingsDetailView: View {
                     Text(state.i18n.t("settings_ai_auto")).tag(AiProviderType.autoDetect)
                     Text(state.i18n.t("settings_ai_yomi")).tag(AiProviderType.yomiZeroConfig)
                     Text(state.i18n.t("settings_ai_agent")).tag(AiProviderType.claudeCli)
-                }.labelsHidden().pickerStyle(.menu).frame(width: 150)
+                }.labelsHidden().yomiMenuPicker().frame(width: 150, alignment: .trailing)
             }
+            rowDivider
+            Button(action: onOpenIntegrations) {
+                settingsRow(state.i18n.t("tab_integrations"), icon: "arrow.triangle.swap") {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(EnterpriseTheme.secondaryText)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
             rowDivider
             settingsRow(state.i18n.t("settings_read_only_approval"), icon: "checkmark.shield") {
                 Button(String(format: state.i18n.t("settings_clear_approvals"), AgentApprovalPolicyStore.count)) {
                     state.clearPermanentReadOnlyApprovals()
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.yomiSecondary)
                 .disabled(AgentApprovalPolicyStore.count == 0)
             }
         }
@@ -172,7 +163,7 @@ struct SettingsDetailView: View {
                 Button(state.i18n.t(updater.availableVersion == nil ? "updates_check" : "updates_download")) {
                     updater.openAvailableUpdate()
                 }
-                .buttonStyle(.bordered)
+                .buttonStyle(.yomiSecondary)
                 .disabled(updater.isChecking)
             }
         }
@@ -207,9 +198,7 @@ struct SettingsDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.system(size: 14, weight: .semibold)).padding(.leading, 4)
             VStack(spacing: 0) { content() }
-                .background(EnterpriseTheme.raisedSurface)
-                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(EnterpriseTheme.hairline))
+                .yomiGroupedRows()
             if let footer {
                 Text(footer).font(.system(size: 12)).foregroundColor(.secondary).padding(.horizontal, 4)
             }
@@ -218,7 +207,7 @@ struct SettingsDetailView: View {
 
     private func settingsRow<Trailing: View>(_ title: String, icon: String, @ViewBuilder trailing: () -> Trailing) -> some View {
         HStack(spacing: 11) {
-            Image(systemName: icon).foregroundColor(EnterpriseTheme.accent).frame(width: 24)
+            Image(systemName: icon).foregroundColor(EnterpriseTheme.accentForeground).frame(width: 24)
             Text(title).font(.system(size: 14, weight: .medium))
             Spacer()
             HStack(spacing: 0) { trailing() }

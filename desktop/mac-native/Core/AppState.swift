@@ -246,15 +246,6 @@ enum AppAppearance: String, CaseIterable, Identifiable {
     }
 }
 
-struct IdeIntegrationItem: Identifiable {
-    let id: String
-    let name: String
-    let badge: String
-    let icon: String
-    let details: String
-    var isIntegrated: Bool
-}
-
 struct ChatMessageItem: Identifiable, Equatable {
     let id = UUID()
     let isUser: Bool

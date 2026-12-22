@@ -30,6 +30,7 @@ struct GuardianIntroductionView: View {
                     introduction: i18n.t("onboarding_unxing_intro")
                 )
             }
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 24)
 
             VStack(alignment: .leading, spacing: 9) {
@@ -49,7 +50,7 @@ struct GuardianIntroductionView: View {
                     .foregroundColor(.secondary)
                 Spacer()
                 Button(i18n.t("onboarding_start"), action: onFinish)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.yomiPrimary)
                     .controlSize(.large)
                     .keyboardShortcut(.defaultAction)
                     .accessibilityHint(i18n.t("onboarding_start_hint"))
@@ -69,15 +70,16 @@ struct GuardianIntroductionView: View {
         introduction: String
     ) -> some View {
         HStack(alignment: .top, spacing: 14) {
-            YomiGuardiansMark(mode: mode, size: 82)
-                .frame(width: 88, height: 88, alignment: .center)
+            YomiGuardiansMark(mode: mode, size: 66)
+                .frame(width: 70, height: 70, alignment: .center)
 
             VStack(alignment: .leading, spacing: 5) {
                 Text(name)
                     .font(.system(size: 20, weight: .bold))
                 Text(role)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(EnterpriseTheme.accent)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(EnterpriseTheme.accentForeground)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(introduction)
                     .font(.system(size: 13))
                     .foregroundColor(.secondary)
@@ -86,7 +88,7 @@ struct GuardianIntroductionView: View {
             }
         }
         .padding(16)
-        .frame(maxWidth: .infinity, minHeight: 126, alignment: .topLeading)
+        .frame(maxWidth: .infinity, minHeight: 126, maxHeight: .infinity, alignment: .topLeading)
         .background(EnterpriseTheme.raisedSurface)
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -99,10 +101,11 @@ struct GuardianIntroductionView: View {
         HStack(spacing: 10) {
             Image(systemName: icon)
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(EnterpriseTheme.accent)
+                .foregroundColor(EnterpriseTheme.accentForeground)
                 .frame(width: 20)
             Text(text)
                 .font(.system(size: 13, weight: .medium))
+                .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
         }
     }

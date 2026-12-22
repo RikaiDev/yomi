@@ -140,10 +140,10 @@ enum AgentHealthStatus: String, Codable {
 
     var color: Color {
         switch self {
-        case .ready: return .green
-        case .authExpired: return EnterpriseTheme.accent
+        case .ready: return EnterpriseTheme.positive
+        case .authExpired: return EnterpriseTheme.accentForeground
         case .notInstalled: return .secondary.opacity(0.6)
-        case .checking: return EnterpriseTheme.accent
+        case .checking: return EnterpriseTheme.accentForeground
         }
     }
 }

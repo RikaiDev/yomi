@@ -239,7 +239,7 @@ private struct LineFlexNodeView: View {
                 .buttonStyle(.plain)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundColor(
-                    node.resolved.buttonStyle == "primary" ? .white : color(node.color) ?? EnterpriseTheme.accent
+                    node.resolved.buttonStyle == "primary" ? .white : color(node.color) ?? EnterpriseTheme.accentForeground
                 )
                 .frame(maxWidth: .infinity)
                 .frame(height: buttonHeight)

@@ -204,7 +204,8 @@ struct PopoverContentView: View {
                         Circle()
                             .fill(
                                 state.isConnected
-                                    ? (state.hasUnreadAttention ? EnterpriseTheme.accent : Color.green) : Color.secondary.opacity(0.6)
+                                    ? (state.hasUnreadAttention ? EnterpriseTheme.accent : EnterpriseTheme.positive)
+                                    : Color.secondary.opacity(0.6)
                             )
                             .frame(width: 6.5, height: 6.5)
 
@@ -217,8 +218,8 @@ struct PopoverContentView: View {
                                         : state.i18n.t("e2ee_protected")))
                                 : state.i18n.t("not_connected")
                         )
-                        .font(.system(size: 11.5))
-                        .foregroundColor(state.hasUnreadAttention ? EnterpriseTheme.accent : .secondary)
+                        .font(.system(size: 12))
+                        .foregroundColor(state.hasUnreadAttention ? EnterpriseTheme.accentForeground : .secondary)
                     }
                 }
 
@@ -236,7 +237,7 @@ struct PopoverContentView: View {
                             value: state.isSyncing
                         )
                         .padding(6)
-                        .background(Color.white.opacity(0.06))
+                        .background(EnterpriseTheme.quietFill)
                         .clipShape(Circle())
                 }
                 .buttonStyle(PlainButtonStyle())
@@ -267,11 +268,11 @@ struct PopoverContentView: View {
 
                                 Image(systemName: "checkmark.seal.fill")
                                     .font(.system(size: 11))
-                                    .foregroundColor(.green)
+                                    .foregroundColor(EnterpriseTheme.positive)
                             }
 
                             Text("MID: \(state.mid)")
-                                .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                .font(.system(size: 12, weight: .medium, design: .monospaced))
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
                         }
@@ -284,7 +285,7 @@ struct PopoverContentView: View {
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 8)
-                    .background(Color.white.opacity(0.04))
+                    .background(EnterpriseTheme.quietFill)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .contentShape(Rectangle())
                 }
@@ -302,15 +303,15 @@ struct PopoverContentView: View {
                                 .frame(width: 36, height: 36)
                             Image(systemName: "shield.lefthalf.filled")
                                 .font(.system(size: 16, weight: .semibold))
-                                .foregroundColor(EnterpriseTheme.accent)
+                                .foregroundColor(EnterpriseTheme.accentForeground)
                         }
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(state.i18n.t("connect_line"))
                                 .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(EnterpriseTheme.accent)
+                                .foregroundColor(EnterpriseTheme.accentForeground)
                             Text(state.i18n.t("click_to_signin"))
-                                .font(.system(size: 11.5))
+                                .font(.system(size: 12))
                                 .foregroundColor(.secondary)
                         }
 
@@ -318,7 +319,7 @@ struct PopoverContentView: View {
 
                         Image(systemName: "chevron.right")
                             .font(.system(size: 11, weight: .semibold))
-                            .foregroundColor(EnterpriseTheme.accent)
+                            .foregroundColor(EnterpriseTheme.accentForeground)
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 7)
@@ -343,7 +344,7 @@ struct PopoverContentView: View {
                             .font(.system(size: 12, weight: .bold))
                             .foregroundColor(.primary)
                         Text(state.i18n.t("popover_attention_desc"))
-                            .font(.system(size: 11))
+                            .font(.system(size: 12))
                             .foregroundColor(.secondary)
                     }
 
@@ -353,8 +354,8 @@ struct PopoverContentView: View {
                         state.clearAttentionAlert()
                     }) {
                         Text(state.i18n.t("popover_dismiss"))
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundColor(EnterpriseTheme.accent)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(EnterpriseTheme.accentForeground)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(EnterpriseTheme.accent.opacity(0.12))
@@ -403,7 +404,7 @@ struct PopoverContentView: View {
                         Text(state.i18n.t("settings_language"))
                         Spacer()
                         Text(state.i18n.currentLanguage.displayName)
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.system(size: 12, weight: .medium))
                             .foregroundColor(.secondary)
                         Image(systemName: "chevron.right")
                             .font(.system(size: 10, weight: .semibold))
@@ -483,20 +484,15 @@ struct ActionRow: View {
 
                 if let tag = tag {
                     Text(tag)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundColor(
-                            tag == "Spotlight" ? EnterpriseTheme.accent : (tag == "Primary" ? Color.green : EnterpriseTheme.accent)
-                        )
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(EnterpriseTheme.accentForeground)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1.5)
-                        .background(
-                            (tag == "Spotlight" ? EnterpriseTheme.accent : (tag == "Primary" ? Color.green : EnterpriseTheme.accent))
-                                .opacity(0.15)
-                        )
+                        .background(EnterpriseTheme.accent.opacity(0.15))
                         .clipShape(Capsule())
                 } else if let sc = shortcut {
                     Text(sc)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.system(size: 12, weight: .medium))
                         .foregroundColor(Color(NSColor.tertiaryLabelColor))
                 } else if hasChevron {
                     Image(systemName: "chevron.right")

@@ -20,13 +20,13 @@ extension AppState {
         let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
         guard let nodePath = YomiPathResolver.findNodePath() else {
             self.isIntegrating = false
-            completion(false, "Node.js not found.")
+            completion(false, i18n.t("integrations_no_node"))
             return
         }
 
         guard let paths = YomiPathResolver.findRunMjs() else {
             self.isIntegrating = false
-            completion(false, "Yomi run.mjs script not found.")
+            completion(false, i18n.t("integrations_no_core"))
             return
         }
 
@@ -55,12 +55,12 @@ extension AppState {
                     self.isIntegrating = false
                     if process.terminationStatus == 0 {
                         self.sendNotification(
-                            title: "Claude & Codex Agent Ready",
-                            body: "Yomi LINE MCP & Copilot Skill automatically configured!"
+                            title: self.i18n.t("tab_integrations"),
+                            body: self.i18n.t("integrations_done")
                         )
-                        callback.call(true, "Successfully configured Claude Cowork & Codex with Yomi Skill.")
+                        callback.call(true, self.i18n.t("integrations_done"))
                     } else {
-                        callback.call(false, "Integration finished with code: \(process.terminationStatus)")
+                        callback.call(false, self.i18n.f("integrations_failed", Int(process.terminationStatus)))
                     }
                 }
             } catch {
@@ -85,7 +85,7 @@ extension AppState {
             """
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(snippet, forType: .string)
-        sendNotification(title: "Yomi MCP Config", body: "JSON configuration snippet copied to clipboard.")
+        sendNotification(title: i18n.t("tab_integrations"), body: i18n.t("integrations_copied"))
     }
 
     func sendAiQuery(prompt: String) {

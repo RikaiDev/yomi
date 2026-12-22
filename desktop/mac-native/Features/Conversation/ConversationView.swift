@@ -59,7 +59,7 @@ struct ConversationDetailView: View {
 
                     HStack(spacing: 5) {
                         Circle()
-                            .fill(Color.green)
+                            .fill(EnterpriseTheme.positive)
                             .frame(width: 5, height: 5)
                         Text(state.i18n.t("e2ee_protected"))
                             .font(.system(size: 12))
@@ -98,7 +98,7 @@ struct ConversationDetailView: View {
                                 ? (active ? "bell.fill" : "bell.slash") : (active ? "bolt.fill" : "bolt.slash.fill")
                         )
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(active ? EnterpriseTheme.accent : .secondary)
+                        .foregroundColor(active ? EnterpriseTheme.accentForeground : .secondary)
                         .frame(width: 36, height: 36)
                         .background(EnterpriseTheme.raisedSurface)
                         .cornerRadius(6)
@@ -130,9 +130,7 @@ struct ConversationDetailView: View {
                 .fixedSize(horizontal: true, vertical: false)
             }
             .padding(.horizontal, EnterpriseTheme.contentPadding)
-            .padding(.vertical, 12)
-            .background(EnterpriseTheme.canvas)
-            Divider().opacity(0.3)
+            .yomiHeaderBar()
             if state.isLoadingMessages && state.currentChatMessages.isEmpty {
                 ConversationLoadingSkeleton(i18n: state.i18n)
             } else if let loadError = state.messageLoadError, state.currentChatMessages.isEmpty {
@@ -140,14 +138,14 @@ struct ConversationDetailView: View {
                     Spacer()
                     Image(systemName: "exclamationmark.triangle")
                         .font(.system(size: 30))
-                        .foregroundColor(EnterpriseTheme.accent)
+                        .foregroundColor(EnterpriseTheme.accentForeground)
                     Text(loadError)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.secondary)
                     Button(state.i18n.t("retry")) {
                         state.loadChatMessages(chatId: chat.id, markReadOnSuccess: true)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.yomiPrimary)
                     Spacer()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -224,7 +222,7 @@ struct ConversationDetailView: View {
                             ForEach(contextYomiMessages) { message in
                                 Text(message.text)
                                     .font(.system(size: 12.5))
-                                    .foregroundColor(message.isUser ? EnterpriseTheme.accent : .primary)
+                                    .foregroundColor(message.isUser ? EnterpriseTheme.accentForeground : .primary)
                                     .textSelection(.enabled)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -276,7 +274,7 @@ struct ConversationDetailView: View {
                             .font(.system(size: 12, weight: .semibold))
                         if isYomiMode {
                             Text(state.i18n.t("conversation_this_chat"))
-                                .font(.system(size: 10, weight: .medium))
+                                .font(.system(size: 12, weight: .medium))
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 3)
                                 .background(EnterpriseTheme.accent.opacity(0.11))
@@ -284,8 +282,8 @@ struct ConversationDetailView: View {
                         }
                         Spacer()
                         Text(isYomiMode ? "AI" : "LINE")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundColor(isYomiMode ? EnterpriseTheme.accent : .secondary)
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundColor(isYomiMode ? EnterpriseTheme.accentForeground : .secondary)
                     }
                     .padding(.horizontal, 14)
                     .frame(height: richMenuExpanded ? 0 : 30, alignment: .center)
@@ -301,7 +299,7 @@ struct ConversationDetailView: View {
                                     ForEach(activeAttachments) { attachment in
                                         HStack(spacing: 6) {
                                             Image(systemName: attachment.isImage ? "photo.fill" : "doc.fill")
-                                                .foregroundColor(EnterpriseTheme.accent)
+                                                .foregroundColor(EnterpriseTheme.accentForeground)
                                             Text(attachment.fileName)
                                                 .lineLimit(1)
                                                 .font(.system(size: 12, weight: .medium))
@@ -367,7 +365,7 @@ struct ConversationDetailView: View {
                                                 .frame(width: 30, height: 34)
                                         }
                                         .buttonStyle(PlainButtonStyle())
-                                        .foregroundColor(EnterpriseTheme.accent)
+                                        .foregroundColor(EnterpriseTheme.accentForeground)
                                         .help(state.i18n.t("insert_emoji"))
                                         .accessibilityLabel(state.i18n.t("insert_emoji"))
 
@@ -381,7 +379,7 @@ struct ConversationDetailView: View {
                                                     .frame(width: 30, height: 34)
                                             }
                                             .buttonStyle(PlainButtonStyle())
-                                            .foregroundColor(EnterpriseTheme.accent)
+                                            .foregroundColor(EnterpriseTheme.accentForeground)
                                             .help(state.i18n.t("choose_line_sticker"))
                                             .accessibilityLabel(state.i18n.t("open_sticker_picker"))
                                             .popover(isPresented: $showStickerPicker, arrowEdge: .bottom) {
@@ -401,7 +399,7 @@ struct ConversationDetailView: View {
                                         }
                                         .buttonStyle(PlainButtonStyle())
                                         .foregroundColor(
-                                            voiceInput.status.isRecording ? EnterpriseTheme.accent : EnterpriseTheme.secondaryText
+                                            voiceInput.status.isRecording ? EnterpriseTheme.accentForeground : EnterpriseTheme.secondaryText
                                         )
                                         .disabled(state.isSendingReply || (isYomiMode && state.isAiThinking))
                                         .help(state.i18n.t("voice_input"))
@@ -416,7 +414,7 @@ struct ConversationDetailView: View {
                                                     .frame(width: 30, height: 34)
                                             }
                                             .buttonStyle(PlainButtonStyle())
-                                            .foregroundColor(EnterpriseTheme.accent)
+                                            .foregroundColor(EnterpriseTheme.accentForeground)
                                             .disabled(state.isSendingReply || (isYomiMode && state.isAiThinking))
                                             .help(state.i18n.t(isYomiMode ? "hand_to_yomi" : "send_reply"))
                                             .accessibilityLabel(state.i18n.t(isYomiMode ? "hand_to_yomi" : "send_reply"))
@@ -439,7 +437,7 @@ struct ConversationDetailView: View {
                                         .frame(width: 38, height: 44, alignment: .center)
                                 }
                                 .buttonStyle(PlainButtonStyle())
-                                .foregroundColor(EnterpriseTheme.accent)
+                                .foregroundColor(EnterpriseTheme.accentForeground)
                                 .help(
                                     richMenuExpanded
                                         ? state.i18n.t("rich_menu_back_to_input")
@@ -458,7 +456,7 @@ struct ConversationDetailView: View {
                                     .frame(width: 44, height: 44, alignment: .center)
                             }
                             .buttonStyle(PlainButtonStyle())
-                            .foregroundColor(isYomiMode ? EnterpriseTheme.accent : EnterpriseTheme.secondaryText)
+                            .foregroundColor(isYomiMode ? EnterpriseTheme.accentForeground : EnterpriseTheme.secondaryText)
                             .help(state.i18n.t(isYomiMode ? "back_to_line_reply" : "switch_to_yomi"))
                             .accessibilityLabel(state.i18n.t(isYomiMode ? "back_to_line_reply" : "switch_to_yomi"))
                             .keyboardShortcut("j", modifiers: .command)
@@ -542,13 +540,13 @@ struct ConversationDetailView: View {
                         if case .denied(let message) = voiceInput.status {
                             Text(message)
                                 .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(EnterpriseTheme.accent)
+                                .foregroundColor(EnterpriseTheme.accentForeground)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 14)
                         } else if case .failed(let message) = voiceInput.status {
                             Text(message)
                                 .font(.system(size: 13, weight: .medium))
-                                .foregroundColor(EnterpriseTheme.accent)
+                                .foregroundColor(EnterpriseTheme.accentForeground)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .padding(.horizontal, 14)
                         }
@@ -579,14 +577,14 @@ struct ConversationDetailView: View {
                         .lineLimit(2)
                 }
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundColor(state.replyFeedbackIsError ? EnterpriseTheme.accent : .green)
+                .foregroundColor(state.replyFeedbackIsError ? EnterpriseTheme.accentForeground : EnterpriseTheme.positive)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 9)
                 .background(.regularMaterial, in: Capsule())
                 .overlay(
                     Capsule().stroke(
                         state.replyFeedbackIsError
-                            ? EnterpriseTheme.accent.opacity(0.28) : Color.green.opacity(0.28),
+                            ? EnterpriseTheme.accent.opacity(0.28) : EnterpriseTheme.positive.opacity(0.28),
                         lineWidth: 1)
                 )
                 .shadow(color: .black.opacity(0.12), radius: 8, y: 3)

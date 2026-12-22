@@ -63,7 +63,7 @@ struct MediaAttachmentCard: View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .font(.system(size: 22, weight: .semibold))
-                .foregroundColor(EnterpriseTheme.accent)
+                .foregroundColor(EnterpriseTheme.accentForeground)
                 .frame(width: 38, height: 38)
                 .background(EnterpriseTheme.accent.opacity(0.14))
                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -76,8 +76,8 @@ struct MediaAttachmentCard: View {
 
                 if let downloadedFileURL, FileManager.default.fileExists(atPath: downloadedFileURL.path) {
                     Text(state.i18n.t("downloaded_to_downloads"))
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundColor(EnterpriseTheme.accent)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(EnterpriseTheme.accentForeground)
                 } else {
                     Text(
                         state.i18n.t(
@@ -103,7 +103,7 @@ struct MediaAttachmentCard: View {
                     } label: {
                         Text(state.i18n.t("open_file"))
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(EnterpriseTheme.accent)
+                            .foregroundColor(EnterpriseTheme.accentForeground)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .background(EnterpriseTheme.accent.opacity(0.12))
@@ -134,7 +134,7 @@ struct MediaAttachmentCard: View {
                         Text(state.i18n.t("download_attachment"))
                     }
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundColor(EnterpriseTheme.accent)
+                    .foregroundColor(EnterpriseTheme.accentForeground)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
                     .background(EnterpriseTheme.accent.opacity(0.12))
@@ -212,7 +212,7 @@ struct StaticMediaAttachmentCard: View {
         HStack(spacing: 10) {
             Image(systemName: "doc.fill")
                 .font(.system(size: 20, weight: .semibold))
-                .foregroundColor(EnterpriseTheme.accent)
+                .foregroundColor(EnterpriseTheme.accentForeground)
                 .frame(width: 34, height: 34)
                 .background(EnterpriseTheme.accent.opacity(0.14))
                 .clipShape(RoundedRectangle(cornerRadius: 7))

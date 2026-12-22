@@ -12,6 +12,7 @@ enum EnterpriseTheme {
         static let body: CGFloat = 14
         static let control: CGFloat = 14
         static let section: CGFloat = 16
+        static let pageTitle: CGFloat = 18
         static let title: CGFloat = 20
         // Primary empty/loading/error states use these shared tokens. Keep
         // their hierarchy readable at the smallest supported window size.
@@ -26,8 +27,9 @@ enum EnterpriseTheme {
     /// reserve this space automatically. Keep this as the single source of
     /// truth for every full-size-content surface.
     enum Layout {
-        static let titlebarSafeInset: CGFloat = 52
-        static let titlebarContentGap: CGFloat = 10
+        static let titlebarSafeInset: CGFloat = 36
+        static let headerHeight: CGFloat = 60
+        static let controlHeight: CGFloat = 34
     }
     static let sidebarWidth: CGFloat = 188
     static let conversationListWidth: CGFloat = 320
@@ -68,13 +70,26 @@ enum EnterpriseTheme {
         light: rgb(0.698, 0.227, 0.157),  // #B23A28
         dark: rgb(0.698, 0.227, 0.157)
     )
-    static let attentionNow = accent
+    /// Accent drawn as text or as a symbol. `accent` is for fills only: at
+    /// text sizes it does not reach 4.5:1 on the canvas in either appearance.
+    static let accentForeground = adaptive(
+        light: rgb(0.600, 0.165, 0.110),
+        dark: rgb(0.840, 0.420, 0.320)
+    )
+    /// Text and symbols on an `accent` fill.
+    static let onAccent = Color(rgb(0.985, 0.975, 0.955))
+    /// A state that was checked and is good. Never a default or an assumption.
+    static let positive = adaptive(
+        light: rgb(0.080, 0.330, 0.170),
+        dark: rgb(0.480, 0.740, 0.520)
+    )
+    static let attentionNow = accentForeground
     static let attentionToday = adaptive(
-        light: rgb(0.655, 0.333, 0.078),
+        light: rgb(0.510, 0.240, 0.040),
         dark: rgb(0.855, 0.533, 0.204)
     )
     static let attentionKnow = adaptive(
-        light: rgb(0.286, 0.400, 0.478),
+        light: rgb(0.220, 0.325, 0.400),
         dark: rgb(0.482, 0.620, 0.702)
     )
     static let selected = adaptive(
@@ -84,11 +99,11 @@ enum EnterpriseTheme {
     // Explicit colours for content rendered on selected deep/accent rows.
     static let selectedText = adaptive(
         light: rgb(0.929, 0.906, 0.855),  // #EDE7DA on dark
-        dark: rgb(0.929, 0.906, 0.855)
+        dark: rgb(0.985, 0.975, 0.955)
     )
     static let selectedSecondaryText = adaptive(
         light: rgb(0.612, 0.576, 0.510),  // #9C9382
-        dark: rgb(0.929, 0.906, 0.855)
+        dark: rgb(0.985, 0.975, 0.955)
     )
     static let text = adaptive(
         light: rgb(0.122, 0.110, 0.090),  // #1F1C17
@@ -110,7 +125,16 @@ enum EnterpriseTheme {
         light: rgb(0.957, 0.941, 0.906),  // #F4F0E7 highlight
         dark: rgb(0.129, 0.114, 0.086)  // #211D16
     )
-
+    /// Background of small controls and grouped rows. Mixed from the text
+    /// colour, so it shows in both appearances.
+    static let quietFill = adaptive(
+        light: rgb(0.122, 0.110, 0.090).withAlphaComponent(0.055),
+        dark: rgb(0.929, 0.906, 0.855).withAlphaComponent(0.065)
+    )
+    static let quietFillHover = adaptive(
+        light: rgb(0.122, 0.110, 0.090).withAlphaComponent(0.10),
+        dark: rgb(0.929, 0.906, 0.855).withAlphaComponent(0.12)
+    )
 }
 
 enum YomiMainTab: String, CaseIterable, Identifiable {
@@ -141,41 +165,6 @@ enum YomiMainTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// Shared macOS app-section header. The leading inset reserves the native
-/// content grid while keeping the secondary-page navigation compact.
-private struct YomiSectionHeader: View {
-    let title: String
-    let onBack: () -> Void
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Button(action: onBack) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 15, weight: .semibold))
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(PlainButtonStyle())
-
-            Text(title)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundColor(EnterpriseTheme.text)
-                .lineLimit(1)
-
-            Spacer(minLength: 0)
-        }
-        .padding(.leading, 16)
-        .padding(.trailing, 16)
-        .frame(height: 48, alignment: .center)
-        .background(EnterpriseTheme.canvas)
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(EnterpriseTheme.hairline)
-                .frame(height: 1)
-        }
-    }
-}
-
 struct YomiEnterpriseMainWindowView: View {
     @ObservedObject var state: AppState
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -185,45 +174,22 @@ struct YomiEnterpriseMainWindowView: View {
     var onOpenLogin: () -> Void
 
     var body: some View {
-        Group {
-            if selectedTab == .chats || selectedTab == .settings {
-                ChatsDetailView(
-                    state: state,
-                    showSettings: selectedTab == .settings,
-                    onCloseSettings: { selectedTab = .chats },
-                    onOpenLogin: onOpenLogin,
-                    onAskAboutChat: { chatName in
-                        selectedTab = .copilot
-                        state.sendAiQuery(prompt: state.i18n.f("agent_prompt_summarize_chat", chatName))
-                    },
-                    onOpenCopilot: { selectedTab = .copilot },
-                    onOpenIntegrations: { selectedTab = .integrations },
-                    onOpenSettings: { selectedTab = selectedTab == .settings ? .chats : .settings }
-                )
-                .transition(.opacity.combined(with: .offset(x: -8)))
-            } else {
-                VStack(spacing: 0) {
-                    if selectedTab != .settings {
-                        YomiSectionHeader(
-                            title: selectedTab.title(using: state.i18n),
-                            onBack: { selectedTab = .chats }
-                        )
-                    }
-                    switch selectedTab {
-                    case .copilot: CopilotDetailView(state: state)
-                    case .integrations: IntegrationsDetailView(state: state)
-                    case .settings: EmptyView()
-                    case .chats: EmptyView()
-                    }
-                }
-                .transition(.opacity.combined(with: .offset(x: 8)))
+        ChatsDetailView(
+            state: state,
+            page: selectedTab,
+            onOpenPage: { selectedTab = $0 },
+            onOpenLogin: onOpenLogin,
+            onAskAboutChat: { chatName in
+                selectedTab = .copilot
+                state.sendAiQuery(prompt: state.i18n.f("agent_prompt_summarize_chat", chatName))
             }
-        }
+        )
         .animation(MaterialMotion.emphasized(reduceMotion: reduceMotion), value: selectedTab)
         .frame(minWidth: 840, idealWidth: 1100, maxWidth: .infinity, minHeight: 560, idealHeight: 720, maxHeight: .infinity)
         .background(EnterpriseTheme.canvas)
         .preferredColorScheme(state.appearance.colorScheme)
         .edgesIgnoringSafeArea(.all)
+        .yomiThemed()
         .onAppear {
             guard !hasSeenGuardianIntroduction else { return }
             DispatchQueue.main.async { showsGuardianIntroduction = true }
@@ -270,16 +236,17 @@ struct CopilotDetailView: View {
                     HStack(spacing: 5) {
                         Text(
                             state.aiConfig.selectedProvider == .autoDetect
-                                ? state.i18n.t("ai_auto_select_local") : state.aiConfig.selectedProvider.displayName)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundColor(.primary)
+                                ? state.i18n.t("ai_auto_select_local") : state.aiConfig.selectedProvider.displayName
+                        )
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundColor(.primary)
                         Image(systemName: "chevron.down")
                             .font(.system(size: 8, weight: .bold))
                             .foregroundColor(.secondary)
                     }
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(Color.white.opacity(0.06))
+                    .background(EnterpriseTheme.quietFill)
                     .cornerRadius(6)
                 }
                 .buttonStyle(PlainButtonStyle())
@@ -292,7 +259,7 @@ struct CopilotDetailView: View {
                     }) {
                         Image(systemName: state.isSpotlightPinned ? "pin.fill" : "pin")
                             .font(.system(size: 11.5, weight: .medium))
-                            .foregroundColor(state.isSpotlightPinned ? EnterpriseTheme.accent : .secondary)
+                            .foregroundColor(state.isSpotlightPinned ? EnterpriseTheme.accentForeground : .secondary)
                             .padding(6)
                             .background(state.isSpotlightPinned ? EnterpriseTheme.accent.opacity(0.15) : Color.clear)
                             .cornerRadius(6)
@@ -321,7 +288,7 @@ struct CopilotDetailView: View {
                     }) {
                         Image(systemName: "gearshape")
                             .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(state.isShowingAiSettings ? EnterpriseTheme.accent : .secondary)
+                            .foregroundColor(state.isShowingAiSettings ? EnterpriseTheme.accentForeground : .secondary)
                             .padding(6)
                             .cornerRadius(6)
                     }
@@ -344,7 +311,7 @@ struct CopilotDetailView: View {
                         }
                     }
                     .buttonStyle(PlainButtonStyle())
-                    .font(.system(size: 11.5, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.white)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 4)
@@ -357,13 +324,13 @@ struct CopilotDetailView: View {
             }
 
             HStack(spacing: 8) {
-                Circle().fill(state.isAiThinking ? EnterpriseTheme.accent : .green).frame(width: 7, height: 7)
+                Circle().fill(state.isAiThinking ? EnterpriseTheme.accent : EnterpriseTheme.secondaryText).frame(width: 7, height: 7)
                 Text(state.i18n.f("yomi_status_line", state.codexStatus))
-                    .font(.system(size: 11, weight: .medium)).foregroundColor(.secondary)
+                    .font(.system(size: 12, weight: .medium)).foregroundColor(.secondary)
                 Spacer()
                 if state.isAiThinking {
                     Button(state.i18n.t("cancel")) { state.cancelCodexAgent() }
-                        .buttonStyle(.plain).foregroundColor(EnterpriseTheme.accent)
+                        .buttonStyle(.plain).foregroundColor(EnterpriseTheme.accentForeground)
                 }
             }
             .padding(.horizontal, 16).padding(.vertical, 7)
@@ -442,9 +409,9 @@ struct CopilotDetailView: View {
                                                 HStack(spacing: 6) {
                                                     Image(systemName: "wrench.and.screwdriver.fill")
                                                         .font(.system(size: 10))
-                                                        .foregroundColor(EnterpriseTheme.accent)
+                                                        .foregroundColor(EnterpriseTheme.accentForeground)
                                                     Text(state.i18n.t("yomi_run_log"))
-                                                        .font(.system(size: 10.5, design: .monospaced))
+                                                        .font(.system(size: 12, design: .monospaced))
                                                         .foregroundColor(.secondary)
                                                 }
                                                 .padding(.horizontal, 8)
@@ -464,12 +431,12 @@ struct CopilotDetailView: View {
                                                     Image(systemName: "doc.on.doc")
                                                         .font(.system(size: 11))
                                                     Text(state.i18n.t("copy"))
-                                                        .font(.system(size: 10.5))
+                                                        .font(.system(size: 12))
                                                 }
                                                 .foregroundColor(.secondary)
                                                 .padding(.horizontal, 6)
                                                 .padding(.vertical, 2.5)
-                                                .background(Color.white.opacity(0.06))
+                                                .background(EnterpriseTheme.quietFill)
                                                 .clipShape(RoundedRectangle(cornerRadius: 5))
                                             }
                                             .buttonStyle(PlainButtonStyle())
@@ -482,7 +449,7 @@ struct CopilotDetailView: View {
                                             .textSelection(.enabled)
                                             .padding(.horizontal, 12)
                                             .padding(.vertical, 8)
-                                            .background(Color.white.opacity(0.06))
+                                            .background(EnterpriseTheme.quietFill)
                                             .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -513,7 +480,7 @@ struct CopilotDetailView: View {
             HStack(spacing: 10) {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
                     .font(.system(size: 14))
-                    .foregroundColor(EnterpriseTheme.accent)
+                    .foregroundColor(EnterpriseTheme.accentForeground)
 
                 FocusableTextField(
                     placeholder: state.i18n.t("ask_placeholder"),
@@ -606,7 +573,7 @@ struct SidebarTabButton: View {
             HStack(spacing: 10) {
                 Image(systemName: tab.icon)
                     .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(isSelected ? EnterpriseTheme.accent : .secondary)
+                    .foregroundColor(isSelected ? EnterpriseTheme.accentForeground : .secondary)
                     .frame(width: 18)
 
                 Text(title)

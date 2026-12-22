@@ -509,7 +509,7 @@ private struct SearchHighlightedText: View {
     let fontSize: CGFloat
     let weight: Font.Weight
     let color: Color
-    var matchColor: Color = EnterpriseTheme.accent
+    var matchColor: Color = EnterpriseTheme.accentForeground
 
     private var highlighted: Text {
         var output = Text("")
@@ -551,7 +551,7 @@ struct ChatRowView: View {
     private var timeColor: Color {
         if isSelected { return EnterpriseTheme.selectedSecondaryText }
         return item.unreadCount > 0 && !item.isMuted
-            ? EnterpriseTheme.accent
+            ? EnterpriseTheme.accentForeground
             : EnterpriseTheme.secondaryText
     }
 
@@ -592,7 +592,7 @@ struct ChatRowView: View {
                             fontSize: 14.5,
                             weight: isSelected ? .bold : .semibold,
                             color: isSelected ? EnterpriseTheme.selectedText : EnterpriseTheme.text,
-                            matchColor: isSelected ? EnterpriseTheme.selectedText : EnterpriseTheme.accent
+                            matchColor: isSelected ? EnterpriseTheme.selectedText : EnterpriseTheme.accentForeground
                         )
 
                         if item.isGroup {
@@ -608,7 +608,7 @@ struct ChatRowView: View {
                         fontSize: 13,
                         weight: .regular,
                         color: isSelected ? EnterpriseTheme.selectedSecondaryText : EnterpriseTheme.secondaryText,
-                        matchColor: isSelected ? EnterpriseTheme.selectedText : EnterpriseTheme.accent
+                        matchColor: isSelected ? EnterpriseTheme.selectedText : EnterpriseTheme.accentForeground
                     )
                 }
 
@@ -619,6 +619,8 @@ struct ChatRowView: View {
                     Text(item.displayTimeString)
                         .font(.system(size: 12, weight: item.unreadCount > 0 && !item.isMuted ? .semibold : .regular))
                         .foregroundColor(timeColor)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
 
                     HStack(spacing: 4) {
                         // Reserve both trailing slots even when absent. This
@@ -641,7 +643,7 @@ struct ChatRowView: View {
                         Group {
                             if item.unreadCount > 0 {
                                 Text("\(item.unreadCount)")
-                                    .font(.system(size: 11, weight: .bold))
+                                    .font(.system(size: 12, weight: .bold))
                                     .foregroundColor(selectedBadgeText)
                                     .padding(.horizontal, 5.5)
                                     .padding(.vertical, 1)
@@ -663,7 +665,7 @@ struct ChatRowView: View {
                 // Keep the trailing reference line stable when macOS adds or
                 // removes the overlay scrollbar. The row owns a fixed gutter;
                 // timestamps and badges never reflow with indicator changes.
-                .frame(width: 58, alignment: .trailing)
+                .frame(minWidth: 58, alignment: .trailing)
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 10)
