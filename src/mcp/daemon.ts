@@ -8,7 +8,7 @@
  * redundant processes, memory duplication, and session race conditions.
  */
 
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   closeSync,
@@ -489,6 +489,27 @@ export interface EventLoopWatchdogOptions {
   maxStallMs?: number
   /** Called instead of `process.exit(1)` — for tests. */
   onStall?: (driftMs: number) => void
+  /** When the machine last woke, in epoch milliseconds. Injectable for tests. */
+  lastWake?: () => number | null
+}
+
+/**
+ * When this Mac last woke from sleep, a short background wake included.
+ *
+ * @returns Epoch milliseconds, or null when the system does not say.
+ */
+function lastWakeTime(): number | null {
+  if (process.platform !== 'darwin') return null
+  try {
+    const out = execFileSync('/usr/sbin/sysctl', ['-n', 'kern.waketime'], {
+      encoding: 'utf8',
+      timeout: 2000,
+    })
+    const seconds = Number(out.match(/sec = (\d+)/)?.[1])
+    return seconds > 0 ? seconds * 1000 : null
+  } catch {
+    return null
+  }
 }
 
 export interface EventLoopWatchdog {
@@ -508,6 +529,9 @@ export interface EventLoopWatchdog {
  * cleanup releases the lock and socket), and the next client connect
  * auto-starts a fresh one — recovery in seconds instead of never.
  *
+ * A sleeping machine leaves the same gap in the clock, and the loop is healthy
+ * when it wakes, so a gap that contains a wake is not a stall.
+ *
  * A false kill costs one restart; a missed zombie costs every client. The
  * threshold is deliberately far above GC pauses and far below the observed
  * multi-minute stalls.
@@ -525,12 +549,20 @@ export function startEventLoopWatchdog(
   if (!Number.isFinite(maxStallMs) || maxStallMs <= 0 || intervalMs <= 0) {
     return { stop() {} }
   }
+  const lastWake = options.lastWake ?? lastWakeTime
   let expected = Date.now() + intervalMs
   const timer = setInterval(() => {
     const now = Date.now()
     const drift = now - expected
+    const previousSample = expected - intervalMs
     expected = now + intervalMs
     if (drift > maxStallMs) {
+      const woke = lastWake()
+      // The system reports whole seconds, so allow for the rounding.
+      if (woke !== null && woke + 1000 > previousSample) {
+        log.info('daemon.resumed_after_sleep', { gapMs: drift })
+        return
+      }
       log.error('daemon.eventloop_stall', {
         driftMs: drift,
         maxStallMs,

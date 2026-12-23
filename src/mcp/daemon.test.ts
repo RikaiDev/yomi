@@ -484,6 +484,7 @@ describe('event-loop watchdog', () => {
       intervalMs: 10,
       maxStallMs: 40,
       onStall: (drift) => stalls.push(drift),
+      lastWake: () => null,
     })
     try {
       // Busy-wait past the threshold: the 10ms interval cannot fire while the
@@ -496,6 +497,25 @@ describe('event-loop watchdog', () => {
     } finally {
       watchdog.stop()
     }
+  })
+
+  test('a gap that contains a wake from sleep is not a stall', async () => {
+    const gapWith = async (lastWake: () => number | null) => {
+      const stalls: number[] = []
+      const watchdog = startEventLoopWatchdog({
+        intervalMs: 10,
+        maxStallMs: 40,
+        onStall: (drift) => stalls.push(drift),
+        lastWake,
+      })
+      const end = Date.now() + 80
+      while (Date.now() < end) {}
+      await new Promise((r) => setTimeout(r, 15))
+      watchdog.stop()
+      return stalls.length
+    }
+    expect(await gapWith(() => Date.now())).toBe(0)
+    expect(await gapWith(() => Date.now() - 60_000)).toBeGreaterThan(0)
   })
 
   test('a healthy loop never fires onStall', async () => {

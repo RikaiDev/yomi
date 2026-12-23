@@ -92,6 +92,10 @@ export interface EmbeddingWorkerOptions {
   isOwner?: () => boolean
   /** Load average above which the machine counts as busy. */
   maxLoad?: number
+  /** Messages still waiting for a vector. Injectable for tests. */
+  backlog?: () => number
+  /** Drops vectors of another model at start. Injectable for tests. */
+  prune?: () => void
 }
 
 /** Handle for a running worker. */
@@ -131,6 +135,10 @@ export function startEmbeddingWorker(
     envInt('YOMI_EMBED_WORKER_BUSY_GRACE_MS', DEFAULT_BUSY_GRACE_MS)
   const isOwner = options.isOwner ?? (() => true)
   const maxLoad = options.maxLoad
+  const backlog =
+    options.backlog ?? (() => getEmbeddingBacklog(embedder.modelLabel))
+  const prune =
+    options.prune ?? (() => pruneStaleEmbeddings(embedder.modelLabel))
 
   let timer: ReturnType<typeof setTimeout> | null = null
   let stopped = false
@@ -167,14 +175,8 @@ export function startEmbeddingWorker(
     }
     running = true
     try {
-      const pending = getEmbeddingBacklog(embedder.modelLabel)
-      if (pending === 0) {
-        consecutiveFailures = 0
-        backoffMs = intervalMs
-        schedule()
-        return
-      }
-      const embedded = await embedMissingBatch(embedder, batchSize)
+      const embedded =
+        backlog() === 0 ? 0 : await embedMissingBatch(embedder, batchSize)
       consecutiveFailures = 0
       backoffMs = intervalMs
       if (embedded > 0) {
@@ -194,8 +196,11 @@ export function startEmbeddingWorker(
     }
   }
 
+  // One pending tick at most. A second timer would schedule its own successor
+  // and never go away, so replacing the pending one keeps the loop single.
   const schedule = (): void => {
     if (stopped) return
+    if (timer) clearTimeout(timer)
     timer = setTimeout(() => {
       void tick()
     }, backoffMs)
@@ -203,7 +208,7 @@ export function startEmbeddingWorker(
   }
 
   try {
-    pruneStaleEmbeddings(embedder.modelLabel)
+    prune()
   } catch (error: any) {
     log.warn('embed.prune_failed', { error: error?.message ?? String(error) })
   }
@@ -225,10 +230,6 @@ export function startEmbeddingWorker(
     },
     nudge: () => {
       if (stopped) return
-      if (timer) {
-        clearTimeout(timer)
-        timer = null
-      }
       backoffMs = intervalMs
       schedule()
     },
