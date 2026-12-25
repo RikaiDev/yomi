@@ -8,51 +8,27 @@ set -euo pipefail
 # 只匹配實際可執行的命令行（開頭或 ; || && 之後），忽略註解、字串、markdown 代碼塊
 
 check_staged() {
-  while IFS= read -r file; do
-    [[ -f "$file" ]] || continue
-    
-    # 逐行檢查：跳過註解、字串、markdown 代碼塊
-    local line_num=0
-    while IFS= read -r line; do
-      ((line_num++))
-      # 跳過空行
-      [[ -z "${line// }" ]] && continue
-      # 跳過註解行
-      [[ "$line" =~ ^[[:space:]]*[#//] ]] && continue
-      # 跳過 markdown 代碼塊內容
-      [[ "$line" =~ ^[[:space:]]*\`\`\` ]] && continue
-      # 跳過純字串/文檔行（包含引號的說明性文字）
-      [[ "$line" =~ ^[[:space:]]*[\"'\`].*[\"'\`][[:space:]]*$ ]] && continue
-      
-      # 檢查是否包含禁止的實際命令模式
-      # 只匹配：行開頭、或 ; / && / || 之後、或 $( / `( 之後
-      local check_line="$line"
-      # 移除字串內容避免誤判
-      check_line=$(echo "$check_line" | sed -E 's/("([^"\\]|\\.)*"|'"'"'([^'"'"'\\]|\\.)*'"'"')//g')
-      
-      if echo "$check_line" | grep -qE \
-        '(^|[;&|()$`]|\\$\(|\|\|)[[:space:]]*(bun|yarn|pnpm|npm)[[:space:]]+(install|add)[[:space:]]+(-g|global)[[:space:]]+(\.|file:)'; then
-        echo "❌ 檢測到禁止的本機安裝指令：$file:$line_num"
-        echo "   內容：$(echo "$line" | sed 's/^[[:space:]]*//')"
-        return 1
-      fi
-      
-      if echo "$check_line" | grep -qE \
-        '(^|[;&|()$`]|\\$\(|\|\|)[[:space:]]*pip[[:space:]]+install[[:space:]]+-e[[:space:]]+\.'; then
-        echo "❌ 檢測到禁止的本機安裝指令：$file:$line_num"
-        echo "   內容：$(echo "$line" | sed 's/^[[:space:]]*//')"
-        return 1
-      fi
-      
-      if echo "$check_line" | grep -qE \
-        '(^|[;&|()$`]|\\$\(|\|\|)[[:space:]]*cargo[[:space:]]+install[[:space:]]+--path[[:space:]]+\.'; then
-        echo "❌ 檢測到禁止的本機安裝指令：$file:$line_num"
-        echo "   內容：$(echo "$line" | sed 's/^[[:space:]]*//')"
-        return 1
-      fi
-      
-    done < "$file"
-  done < <(git diff --cached --name-only)
+  # Scan only staged added lines with one rg pass over the zero-context diff.
+  # The ^\+ anchors restrict matches to added lines, so unchanged file
+  # contents are never rescanned.
+  local pattern
+  pattern='^(\+[[:space:]]*|\+.*[;&|()$`][[:space:]]*)(bun|yarn|pnpm|npm)[[:space:]]+(install|add)[[:space:]]+(-g|global)[[:space:]]+(\.|file:)|^(\+[[:space:]]*|\+.*[;&|()$`][[:space:]]*)pip[[:space:]]+install[[:space:]]+-e[[:space:]]+\.|^(\+[[:space:]]*|\+.*[;&|()$`][[:space:]]*)cargo[[:space:]]+install[[:space:]]+--path[[:space:]]+\.'
+
+  local matches status
+  set +e
+  matches=$(git diff --cached --unified=0 --no-color --diff-filter=ACMR -- . | rg --no-config -n -e "$pattern")
+  status=$?
+  set -e
+
+  if [[ $status -eq 0 ]]; then
+    echo "❌ 檢測到禁止的本機安裝指令（staged 新增行）："
+    echo "$matches"
+    return 1
+  fi
+  if [[ $status -ne 1 ]]; then
+    echo "❌ pre-commit 檢查執行失敗（rg exit $status）" >&2
+    return 1
+  fi
   return 0
 }
 
