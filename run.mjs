@@ -59,6 +59,35 @@ const writeJson = (value) => writeStdout(`${JSON.stringify(value)}\n`);
 const args = process.argv.slice(2);
 const cmd = args[0] ?? 'serve';
 
+// Bridgeable desktop/CLI commands share one implementation. Prefer the
+// running daemon's single LINE session; fall back to the same executor in a
+// local process only when no bridge-capable daemon is available.
+const { isBridgeCommand, bridgeCommandReadsStdin } = await load('bridge/contract');
+if (isBridgeCommand(cmd)) {
+  const bridgeOptions = {};
+  if (bridgeCommandReadsStdin(cmd)) {
+    let input = '';
+    for await (const chunk of process.stdin) input += chunk;
+    bridgeOptions.stdin = input;
+  }
+  if (cmd === 'send-message') {
+    try {
+      bridgeOptions.mentions = JSON.parse(process.env.YOMI_MENTIONS_JSON || '[]');
+    } catch {
+      bridgeOptions.mentions = [];
+    }
+  }
+  const { callDaemonBridge } = await load('bridge/client');
+  let result = await callDaemonBridge(cmd, args.slice(1), bridgeOptions);
+  if (!result) {
+    const { executeBridgeCommandLocal } = await load('bridge/commands');
+    result = await executeBridgeCommandLocal(cmd, args.slice(1), bridgeOptions);
+  }
+  await writeStdout(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
+  process.exit(result.exitCode);
+}
+
 switch (cmd) {
   case 'login': {
     const { cliLogin } = await load('cli/login');
@@ -118,57 +147,6 @@ switch (cmd) {
     }
     process.exit(0);
   }
-  case 'chats':
-  case 'conversations': {
-    const { cliListConversationsJson } = await load('cli/query');
-    const limit = args[1] && args[1] !== 'all' ? parseInt(args[1], 10) : undefined;
-    const attentionOnly = args.includes('--attention-only');
-    const semantic = args.includes('--semantic');
-    const json = await cliListConversationsJson({ limit, attentionOnly, semantic });
-    await writeJson(json);
-    process.exit(0);
-  }
-  case 'desktop-inbox': {
-    // Keep one authenticated LINE runtime for the complete desktop startup
-    // pass. Its resume result is the session authority; do not infer logout
-    // from an empty list, a cache miss, or a second probe process.
-    const { LineProtocolService } = await load('line/core/service');
-    const { cliListConversationsJson } = await load('cli/query');
-    const service = new LineProtocolService();
-    const connected = await service.resumeSession();
-    if (!connected) {
-      await writeJson({
-        session: { connected: false, reason: service.loginReason ?? 'unavailable' },
-        chats: [],
-      });
-      process.exit(0);
-    }
-    const chats = await cliListConversationsJson({}, service);
-    await writeJson({ session: { connected: true, reason: null }, chats });
-    process.exit(0);
-  }
-  case 'desktop-startup-messages': {
-    // One shared runtime warms all requested rooms at launch. This is a
-    // startup batch, not a click-triggered series of independent sessions.
-    const { LineProtocolService } = await load('line/core/service');
-    const { cliGetChatMessagesJson } = await load('cli/query');
-    const chatIds = args.slice(1).filter(Boolean);
-    const service = new LineProtocolService();
-    const connected = await service.resumeSession();
-    if (!connected) {
-      await writeJson({
-        session: { connected: false, reason: service.loginReason ?? 'unavailable' },
-        messages: {},
-      });
-      process.exit(0);
-    }
-    const messages = {};
-    for (const chatId of chatIds) {
-      messages[chatId] = await cliGetChatMessagesJson(chatId, 40, service);
-    }
-    await writeJson({ session: { connected: true, reason: null }, messages });
-    process.exit(0);
-  }
   case 'work-item': {
     const operation = args[1] || 'create';
     let input = '';
@@ -205,273 +183,8 @@ switch (cmd) {
     const code = await cliPersonaFact(args.slice(1));
     process.exit(code);
   }
-  case 'ambient-observe': {
-    const { scanAmbientObservations } = await load('ambient/ambient-observer');
-    const since = args[1] ? Number(args[1]) : undefined;
-    const report = await scanAmbientObservations(Number.isFinite(since) ? since : undefined);
-    // Work-event promotion intentionally abstains until the factorized model
-    // contract passes its independent acceptance suite. Ambient candidates
-    // remain available as revisable evidence; no flat classifier is allowed
-    // to create authoritative work items.
-    await writeJson({ ...report, workItems: [] });
-    process.exit(0);
-  }
   case 'work-items': {
     await writeJson([]);
-    process.exit(0);
-  }
-  case 'messages':
-  case 'chat-messages': {
-    const { cliGetChatMessagesJson } = await load('cli/query');
-    const chatId = args[1];
-    const count = args[2] ? parseInt(args[2], 10) : 30;
-    if (!chatId) {
-      console.error(JSON.stringify({ error: 'chatId required' }));
-      process.exit(1);
-    }
-    const json = await cliGetChatMessagesJson(chatId, count);
-    await writeJson(json);
-    process.exit(0);
-  }
-  case 'rich-menu': {
-    const chatId = args[1];
-    if (!chatId) {
-      console.error(JSON.stringify({ error: 'chatId required' }));
-      process.exit(1);
-    }
-    const { LineProtocolService } = await load('line/core/service');
-    const service = new LineProtocolService();
-    if (!(await service.resumeSession())) process.exit(1);
-    const menu = await service.client.getBuddyRichMenu(chatId);
-    await writeJson(menu);
-    process.exit(0);
-  }
-  case 'attention-classify': {
-    const { cliClassifyAttentionJson } = await load('cli/query');
-    let input = '';
-    for await (const chunk of process.stdin) input += chunk;
-    const items = JSON.parse(input || '[]');
-    await writeJson(await cliClassifyAttentionJson(items));
-    process.exit(0);
-  }
-  case 'list-stickers': {
-    const { cliListStickersJson } = await load('cli/query');
-    const language = args[1] || 'zh_TW';
-    await writeJson(await cliListStickersJson(language));
-    process.exit(0);
-  }
-  case 'sticker-previews': {
-    const { cliStickerPreviewsJson } = await load('cli/query');
-    const packageId = args[1];
-    const limit = args[2] ? parseInt(args[2], 10) : 12;
-    const language = args[3] || 'en';
-    if (!packageId) {
-      console.error(JSON.stringify({ error: 'packageId required' }));
-      process.exit(1);
-    }
-    await writeJson(await cliStickerPreviewsJson(packageId, limit, language));
-    process.exit(0);
-  }
-  case 'send-sticker': {
-    const chatId = args[1];
-    const stickerId = args[2];
-    const packageId = args[3];
-    const version = args[4] || '1';
-    if (!chatId || !stickerId || !packageId) {
-      console.error(JSON.stringify({ error: 'chatId, stickerId and packageId required' }));
-      process.exit(1);
-    }
-    const { LineProtocolService } = await load('line/core/service');
-    const service = new LineProtocolService();
-    if (!(await service.resumeSession())) process.exit(1);
-    const sent = await service.sendSticker(chatId, stickerId, packageId, version);
-    console.log(JSON.stringify({ sent: true, messageId: sent?.id ?? sent?.messageId ?? null }));
-    process.exit(0);
-  }
-  case 'send-message': {
-    const chatId = args[1];
-    const text = args.slice(2).join(' ').trim();
-    if (!chatId || !text) {
-      console.error(JSON.stringify({ error: 'chatId and text required' }));
-      process.exit(1);
-    }
-    const { LineProtocolService } = await load('line/core/service');
-    const { buildMentionMetadata } = await load('line/core/mention');
-    const service = new LineProtocolService();
-    if (!(await service.resumeSession())) process.exit(1);
-    const targets = JSON.parse(process.env.YOMI_MENTIONS_JSON || '[]');
-    const mentions = targets.flatMap(({ mid, name }) => {
-      const start = text.indexOf(`@${name}`);
-      return start < 0 ? [] : [{ mid, start, end: start + name.length + 1 }];
-    });
-    const metadata = mentions.length ? { MENTION: buildMentionMetadata(text, mentions) } : undefined;
-    const sent = await service.sendMessage(chatId, text, metadata);
-    console.log(JSON.stringify({
-      sent: true,
-      messageId: sent?.id ?? sent?.messageId ?? null,
-    }));
-    process.exit(0);
-  }
-  case 'unsend-message':
-  case 'unsend': {
-    const messageId = args[1];
-    if (!messageId) {
-      console.error(JSON.stringify({ error: 'messageId required' }));
-      process.exit(1);
-    }
-    const { LineProtocolService } = await load('line/core/service');
-    const service = new LineProtocolService();
-    if (!(await service.resumeSession())) process.exit(1);
-    try {
-      const res = await service.unsendMessage(messageId);
-      console.log(JSON.stringify({
-        unsent: true,
-        messageId,
-        ...res,
-      }));
-      process.exit(0);
-    } catch (err) {
-      console.error(JSON.stringify({ error: err.message || String(err) }));
-      process.exit(1);
-    }
-  }
-  case 'send-image': {
-    const chatId = args[1];
-    const imagePath = args[2];
-    if (!chatId || !imagePath) {
-      console.error(JSON.stringify({ error: 'chatId and imagePath required' }));
-      process.exit(1);
-    }
-    const { LineProtocolService } = await load('line/core/service');
-    const { readFile } = await import('node:fs/promises');
-    const { basename } = await import('node:path');
-    const service = new LineProtocolService();
-    if (!(await service.resumeSession())) process.exit(1);
-    const bytes = await readFile(imagePath);
-    if (bytes.length === 0) {
-      console.error(JSON.stringify({ error: 'image is empty' }));
-      process.exit(1);
-    }
-    const sent = await service.sendImage(chatId, bytes, basename(imagePath));
-    console.log(JSON.stringify({
-      sent: true,
-      messageId: sent?.messageId ?? sent?.id ?? null,
-      oid: sent?.oid ?? null,
-    }));
-    process.exit(0);
-  }
-  case 'send-file': {
-    const chatId = args[1];
-    const filePath = args[2];
-    if (!chatId || !filePath) {
-      console.error(JSON.stringify({ error: 'chatId and filePath required' }));
-      process.exit(1);
-    }
-    const { LineProtocolService } = await load('line/core/service');
-    const { readFile } = await import('node:fs/promises');
-    const { basename } = await import('node:path');
-    const service = new LineProtocolService();
-    if (!(await service.resumeSession())) process.exit(1);
-    const bytes = await readFile(filePath);
-    if (bytes.length === 0) {
-      console.error(JSON.stringify({ error: 'file is empty' }));
-      process.exit(1);
-    }
-    const sent = await service.sendFile(chatId, bytes, basename(filePath));
-    console.log(JSON.stringify({
-      sent: true,
-      messageId: sent?.messageId ?? sent?.id ?? null,
-      oid: sent?.oid ?? null,
-    }));
-    process.exit(0);
-  }
-  case 'send-audio': {
-    const chatId = args[1];
-    const filePath = args[2];
-    const fileName = args[3];
-    if (!chatId || !filePath) {
-      console.error(JSON.stringify({ error: 'chatId and filePath required' }));
-      process.exit(1);
-    }
-    const { LineProtocolService } = await load('line/core/service');
-    const { readFile } = await import('node:fs/promises');
-    const { basename } = await import('node:path');
-    const service = new LineProtocolService();
-    if (!(await service.resumeSession())) process.exit(1);
-    const bytes = await readFile(filePath);
-    if (bytes.length === 0) {
-      console.error(JSON.stringify({ error: 'audio is empty' }));
-      process.exit(1);
-    }
-    const sent = await service.sendAudio(chatId, bytes, fileName || basename(filePath));
-    console.log(JSON.stringify({
-      sent: true,
-      messageId: sent?.messageId ?? sent?.id ?? null,
-      oid: sent?.oid ?? null,
-    }));
-    process.exit(0);
-  }
-  case 'media-preview': {
-    const chatId = args[1];
-    const messageId = args[2];
-    if (!chatId || !messageId) {
-      console.error(JSON.stringify({ error: 'chatId and messageId required' }));
-      process.exit(1);
-    }
-    const { LineProtocolService } = await load('line/core/service');
-    const { fetchLineMessageMedia } = await load('mcp/media');
-    const service = new LineProtocolService();
-    if (!(await service.resumeSession())) process.exit(1);
-    const result = await fetchLineMessageMedia(service, chatId, messageId, args[3] !== 'original');
-    if (args.includes('--file-output')) {
-      const { mkdtemp, writeFile } = await import('node:fs/promises');
-      const { join } = await import('node:path');
-      const { tmpdir } = await import('node:os');
-      const directory = await mkdtemp(join(tmpdir(), 'yomi-media-'));
-      const filePath = join(directory, 'payload');
-      await writeFile(filePath, result.bytes, { mode: 0o600 });
-      await writeJson({ filePath, mimeType: result.mimeType, fileName: result.fileName ?? null });
-      process.exit(0);
-    }
-    await writeJson({
-      data: result.bytes.toString('base64'),
-      mimeType: result.mimeType,
-      fileName: result.fileName ?? null,
-    });
-    process.exit(0);
-  }
-  case 'mark-read': {
-    const { cliMarkReadJson } = await load('cli/query');
-    const chatId = args[1];
-    const msgId = args[2];
-    if (!chatId) {
-      console.error(JSON.stringify({ error: 'chatId required' }));
-      process.exit(1);
-    }
-    const res = await cliMarkReadJson(chatId, msgId);
-    console.log(JSON.stringify(res));
-    process.exit(0);
-  }
-  case 'set-chat-muted': {
-    const chatId = args[1];
-    const disabled = args[2] === 'true';
-    if (!chatId?.startsWith('u') || !['true', 'false'].includes(args[2])) {
-      console.error(JSON.stringify({ error: '1:1 chatId and true|false required' }));
-      process.exit(1);
-    }
-    const { LineProtocolService } = await load('line/core/service');
-    const service = new LineProtocolService();
-    if (!(await service.resumeSession())) process.exit(1);
-    await service.client.updateContactNotificationDisabled(chatId, disabled);
-    console.log(JSON.stringify({ success: true, chatId, isMuted: disabled }));
-    process.exit(0);
-  }
-  case 'summary':
-  case 'recent':
-  case 'query': {
-    const { cliRecentSummary } = await load('cli/query');
-    const summary = await cliRecentSummary();
-    console.log(summary);
     process.exit(0);
   }
   case 'serve':

@@ -19,16 +19,21 @@ function box(id: string, unreadCount: number, deliveredTime: number) {
   }
 }
 
-function createService(boxes: any[]) {
-  const calls = { all: 0, single: 0 }
+function createService(boxes: any[], revision = 1) {
+  const calls = { all: 0, single: 0, sync: 0 }
   const service: any = {
     chatCache: new Map(),
     nameCache: new Map(),
+    contactCache: new Map(),
     e2eeManager: {},
     sessionState: undefined,
+    profile: { mid: 'u-self', displayName: 'Me' },
     getRecentMessages: async () => [],
     client: {
-      syncLongPoll: async () => {},
+      revision,
+      syncLongPoll: async () => {
+        calls.sync += 1
+      },
       getAllMessageBoxes: async () => {
         calls.all += 1
         return { messageBoxes: boxes, hasNext: false }
@@ -100,5 +105,25 @@ describe('handleListConversations', () => {
     expect(text).toContain('900')
     expect(text).toContain('500')
     expect(text).toContain('100')
+  })
+
+  test('a capture-owning daemon skips the competing sync and reuses boxes while revision is unchanged', async () => {
+    const { service, calls } = createService(INBOX)
+    service.captureOwner = true
+    await handleListConversations(service, { limit: 4 })
+    await handleListConversations(service, { limit: 4 })
+
+    expect(calls.sync).toBe(0)
+    expect(calls.all).toBe(1)
+
+    service.client.revision = 2
+    await handleListConversations(service, { limit: 4 })
+    expect(calls.all).toBe(2)
+  })
+
+  test('a standalone reader advances the checkpoint once', async () => {
+    const { service, calls } = createService(INBOX)
+    await handleListConversations(service, { limit: 4 })
+    expect(calls.sync).toBe(1)
   })
 })

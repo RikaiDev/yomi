@@ -44,6 +44,7 @@
     "lint": "biome check src/",
     "lint:fix": "biome check --write src/",
     "lint:comments": "node scripts/lint-comments.mjs",
+    "guard:one-owner": "node scripts/guards/check-one-owner.mjs",
     "hooks:install": "git config core.hooksPath .githooks",
     "pretest": "npm run lint:comments && npm run test:fixture-hygiene",
     "format": "biome format --write src/",

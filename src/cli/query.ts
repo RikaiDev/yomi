@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname } from 'node:path'
 import { type AttentionTier, scoreAttentionBatch } from '../attention/policy.js'
 import { isSquareChatMid } from '../line/client/square-service/client.js'
 import {
@@ -9,20 +8,28 @@ import {
   fetchStickerPackageMetaCached,
   localizedStickerTitle,
 } from '../line/client/sticker-meta.js'
+import { chatEventParticipantMids } from '../line/core/chat-event.js'
+import { listConversationSnapshots } from '../line/core/conversation-query.js'
+import type { FlexMessageDocument } from '../line/core/flex-message.js'
+import { parseMentionRanges } from '../line/core/mention.js'
+import { messageTimestamp } from '../line/core/message-box-recency.js'
 import {
-  chatEventParticipantMids,
-  interpretChatEvent,
-} from '../line/core/chat-event.js'
-import {
-  type FlexMessageDocument,
-  interpretFlexMessage,
-  processFlexMessage,
-} from '../line/core/flex-message.js'
+  formatTimestamp,
+  messageAltText,
+  messageDisplayText,
+  messageFileName,
+  messageMediaType,
+  messagePlaceholder,
+  newestMessageWindow,
+  parseEmojiRanges,
+  richFields,
+  stickerImageUrl,
+} from '../line/core/message-content.js'
 import { sanitizeMessagePreview } from '../line/core/message-preview.js'
-import { decryptLineMessage } from '../line/core/message-query-service.js'
+import { resolveContacts, resolveSenderNames } from '../line/core/names.js'
 import { LineProtocolService } from '../line/core/service.js'
-import { handleListConversations } from '../mcp/handlers/conversations.js'
-import { resolveConversationNames, resolveSenderNames } from '../mcp/names.js'
+import { createPhiAccumulator, maskInto } from '../mcp/phi-guard.js'
+import { yomiDataPath } from '../util/data-dir.js'
 
 export interface CliConversationJsonItem {
   id: string
@@ -48,10 +55,7 @@ type AttentionCacheEntry = {
   updatedAt: number
 }
 type AttentionCache = Record<string, AttentionCacheEntry>
-const attentionCachePath = join(
-  process.env.YOMI_DATA_DIR || join(homedir(), '.yomi'),
-  'attention-cache.json',
-)
+const attentionCachePath = yomiDataPath('attention-cache.json')
 const ATTENTION_CACHE_TTL_MS = 30 * 24 * 60 * 60 * 1000
 const ATTENTION_CACHE_MAX_ENTRIES = 1000
 const ATTENTION_BATCH_SIZE = 32
@@ -171,9 +175,12 @@ export interface CliStickerPreviewJson {
 }
 
 /** Read-only bridge for the desktop sticker picker. */
-export async function cliListStickersJson(language = 'zh_TW'): Promise<any[]> {
-  const service = new LineProtocolService()
-  if (!(await service.resumeSession())) return []
+export async function cliListStickersJson(
+  language = 'zh_TW',
+  activeService?: LineProtocolService,
+): Promise<any[]> {
+  const service = activeService ?? new LineProtocolService()
+  if (!activeService && !(await service.resumeSession())) return []
   const owned = await service.listStickerPackages(language)
   return Promise.all(
     owned.map(async (pkg: any) => {
@@ -197,10 +204,11 @@ export async function cliStickerPreviewsJson(
   packageId: string,
   limit = 12,
   language = 'en',
+  activeService?: LineProtocolService,
 ): Promise<CliStickerPreviewJson[]> {
   if (!packageId) return []
-  const service = new LineProtocolService()
-  if (!(await service.resumeSession())) return []
+  const service = activeService ?? new LineProtocolService()
+  if (!activeService && !(await service.resumeSession())) return []
   // The package must be owned before the public CDN metadata is expanded.
   const owned = await service.listStickerPackages(language)
   if (!owned.some((item: any) => String(item.packageId) === packageId))
@@ -221,319 +229,6 @@ export async function cliStickerPreviewsJson(
   return result
 }
 
-function parseMediaText(value: unknown): Record<string, unknown> {
-  if (typeof value !== 'string' || !value.trim()) return {}
-  try {
-    const parsed = JSON.parse(value)
-    return parsed && typeof parsed === 'object'
-      ? (parsed as Record<string, unknown>)
-      : {}
-  } catch {
-    return {}
-  }
-}
-
-/** Only expose web URLs from LINE rich-message metadata. */
-function safeWebUrl(value: unknown): string | null {
-  if (typeof value !== 'string' || !value.trim()) return null
-  try {
-    const url = new URL(value.trim())
-    return url.protocol === 'https:' || url.protocol === 'http:'
-      ? url.toString()
-      : null
-  } catch {
-    return null
-  }
-}
-
-function firstWebLink(value: unknown): string | null {
-  if (!value || typeof value !== 'object') return null
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = firstWebLink(item)
-      if (found) return found
-    }
-    return null
-  }
-  const record = value as Record<string, unknown>
-  for (const [key, item] of Object.entries(record)) {
-    if (key === 'linkUri') {
-      const found = safeWebUrl(item)
-      if (found) return found
-    }
-    const nested = firstWebLink(item)
-    if (nested) return nested
-  }
-  return null
-}
-
-export function richFields(message: any): {
-  altText: string
-  mediaUrl: string | null
-  actionUrl: string | null
-  flexDocument: FlexMessageDocument | null
-} {
-  const metadata =
-    message?.contentMetadata && typeof message.contentMetadata === 'object'
-      ? (message.contentMetadata as Record<string, unknown>)
-      : {}
-  const interpreted = interpretFlexMessage(message)
-  const flexDocument = processFlexMessage(message)
-  const explicitAlt = sanitizeMessagePreview(metadata.ALT_TEXT) || ''
-  const altText = interpreted.summary || explicitAlt
-  const mediaUrl = safeWebUrl(metadata.DOWNLOAD_URL) || interpreted.imageUrl
-  const redirect = safeWebUrl(metadata.LINE_TAG_REDIRECTOR)
-  let markup: unknown = metadata.MARKUP_JSON
-  if (typeof markup === 'string') {
-    try {
-      markup = JSON.parse(markup)
-    } catch {
-      markup = null
-    }
-  }
-  return {
-    altText,
-    mediaUrl,
-    actionUrl: redirect || interpreted.actionUrl || firstWebLink(markup),
-    flexDocument,
-  }
-}
-
-export { sanitizeMessagePreview } from '../line/core/message-preview.js'
-
-export function messagePlaceholder(
-  contentType: number,
-  hasOpaquePayload = false,
-): string {
-  switch (contentType) {
-    case 0:
-      return hasOpaquePayload ? '[yomi:encrypted]' : '[yomi:message]'
-    case 7:
-      return '[yomi:sticker]'
-    case 4:
-      return '[yomi:web]'
-    case 5:
-      return '[yomi:pdf]'
-    case 6:
-      return '[yomi:call]'
-    case 8:
-      return '[yomi:status]'
-    case 9:
-      return '[yomi:gift]'
-    case 10:
-      return '[yomi:note]'
-    case 11:
-      return '[yomi:app]'
-    case 12:
-      return '[yomi:share]'
-    case 13:
-      return '[yomi:contact]'
-    case 15:
-      return '[yomi:location]'
-    case 16:
-      return '[yomi:post]'
-    case 17:
-      return '[yomi:rich]'
-    case 18:
-      return '[yomi:chat_event]'
-    case 19:
-      return '[yomi:music]'
-    case 20:
-      return '[yomi:payment]'
-    case 21:
-      return '[yomi:extended_image]'
-    case 22:
-      return '[yomi:rich]'
-    case 1:
-      return '[yomi:image]'
-    case 2:
-      return '[yomi:video]'
-    case 3:
-      return '[yomi:audio]'
-    case 14:
-      return '[yomi:file]'
-    default:
-      return hasOpaquePayload
-        ? '[yomi:encrypted]'
-        : `[yomi:line_content:${contentType}]`
-  }
-}
-
-export function messageFallback(message: any): string {
-  if (message?.contentMetadata?.UNSENT === 'true') return '[yomi:unsent]'
-  const altText = messageAltText(message?.contentMetadata)
-  if (altText) return altText
-  return message?.e2eeDecryptFailure
-    ? '[yomi:decrypt_failed]'
-    : messagePlaceholder(
-        Number(message?.contentType || 0),
-        Boolean(message?.text),
-      )
-}
-
-/** Convert LINE's private CALL transport string into a stable UI token. */
-export function callHistoryPreview(value: unknown, isSelf: boolean): string {
-  if (typeof value !== 'string') return '[yomi:call]'
-  const match =
-    /^Call History\s*:\s*(\d+)\s+millisecs,\s*Result:\s*(\d+)$/i.exec(
-      value.trim(),
-    )
-  if (!match) return '[yomi:call]'
-  const milliseconds = Number(match[1])
-  const result = Number(match[2])
-  if (result === 16 && milliseconds > 0) {
-    return `[yomi:call_duration:${Math.floor(milliseconds / 1000)}]`
-  }
-  if (result === 77) {
-    return isSelf ? '[yomi:call_no_answer]' : '[yomi:call_missed]'
-  }
-  return '[yomi:call]'
-}
-
-function messageAltText(metadata: any): string {
-  for (const key of ['ALT_TEXT', 'altText', 'ALT']) {
-    const value = sanitizeMessagePreview(metadata?.[key])
-    if (value) return value
-  }
-  return ''
-}
-
-function parseMentionRanges(
-  metadata: Record<string, unknown>,
-): Array<{ location: number; length: number }> {
-  if (typeof metadata.MENTION !== 'string') return []
-  try {
-    const parsed = JSON.parse(metadata.MENTION) as {
-      MENTIONEES?: Array<{ S?: string; E?: string }>
-    }
-    return (parsed.MENTIONEES || []).flatMap((mention) => {
-      const location = Number(mention.S)
-      const end = Number(mention.E)
-      return Number.isInteger(location) &&
-        Number.isInteger(end) &&
-        end > location
-        ? [{ location, length: end - location }]
-        : []
-    })
-  } catch {
-    return []
-  }
-}
-
-export function parseEmojiRanges(
-  metadata: Record<string, unknown>,
-): Array<{ location: number; length: number; url: string }> {
-  if (typeof metadata.REPLACE !== 'string') return []
-  try {
-    const parsed = JSON.parse(metadata.REPLACE) as {
-      sticon?: {
-        resources?: Array<{
-          S?: number
-          E?: number
-          productId?: string
-          sticonId?: string
-        }>
-      }
-    }
-    return (parsed.sticon?.resources || []).flatMap((resource) => {
-      const location = Number(resource.S)
-      const end = Number(resource.E)
-      if (
-        !Number.isInteger(location) ||
-        !Number.isInteger(end) ||
-        end <= location ||
-        !resource.productId ||
-        !resource.sticonId
-      )
-        return []
-      return [
-        {
-          location,
-          length: end - location,
-          url: `https://stickershop.line-scdn.net/sticonshop/v1/sticon/${resource.productId}/android/${resource.sticonId}.png`,
-        },
-      ]
-    })
-  } catch {
-    return []
-  }
-}
-
-function isRichContentType(contentType: number): boolean {
-  return contentType === 17 || contentType === 22
-}
-
-function formatTimestamp(timestamp: number): string {
-  if (!timestamp || timestamp <= 0) return ''
-  const date = new Date(Number(timestamp))
-  const now = new Date()
-
-  const isToday =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate()
-
-  const yesterday = new Date(now)
-  yesterday.setDate(now.getDate() - 1)
-  const isYesterday =
-    date.getFullYear() === yesterday.getFullYear() &&
-    date.getMonth() === yesterday.getMonth() &&
-    date.getDate() === yesterday.getDate()
-
-  const hours = date.getHours().toString().padStart(2, '0')
-  const minutes = date.getMinutes().toString().padStart(2, '0')
-
-  if (isToday) {
-    return `${hours}:${minutes}`
-  }
-  if (isYesterday) {
-    return '昨天'
-  }
-  if (date.getFullYear() === now.getFullYear()) {
-    return `${date.getMonth() + 1}月${date.getDate()}日`
-  }
-  return `${date.getFullYear()}/${date.getMonth() + 1}/${date.getDate()}`
-}
-
-function messageTimestamp(message: any): number {
-  return Number(message?.deliveredTime || message?.createdTime || 0)
-}
-
-function latestMessage(messages: any[] | undefined): any | null {
-  if (!Array.isArray(messages) || messages.length === 0) return null
-  return messages.reduce((latest, candidate) =>
-    messageTimestamp(candidate) >= messageTimestamp(latest)
-      ? candidate
-      : latest,
-  )
-}
-
-function squareMessageContent(message: any): {
-  contentType: number
-  metadata: any
-  text: string | null
-} {
-  const contentType = Number(message?.contentType ?? message?.[15] ?? 0)
-  const metadata = message?.contentMetadata ?? message?.[18]
-  const text =
-    messageAltText(metadata) ||
-    sanitizeMessagePreview(message?.text ?? message?.[10]) ||
-    null
-  return { contentType, metadata, text }
-}
-
-export function isRenderableSquareMessage(message: any): boolean {
-  const content = squareMessageContent(message)
-  return content.contentType !== 0 || content.text !== null
-}
-
-/** Normalize provider-specific message windows to the newest chronological page. */
-export function newestMessageWindow(messages: any[], count: number): any[] {
-  return [...messages]
-    .sort((a, b) => messageTimestamp(a) - messageTimestamp(b))
-    .slice(-Math.max(0, count))
-}
-
 export async function cliListConversationsJson(
   args: { limit?: number; attentionOnly?: boolean; semantic?: boolean } = {},
   activeService?: LineProtocolService,
@@ -542,212 +237,45 @@ export async function cliListConversationsJson(
   if (!activeService && !(await service.resumeSession())) return []
 
   try {
-    // Advance the Talk revision before reading message boxes. A fresh client
-    // process starts with no checkpoint; syncLongPoll now obtains the server's
-    // last-op revision before issuing sync, then we persist the monotonic
-    // checkpoint through the session-state owner for the next bridge process.
-    try {
-      await service.client.syncLongPoll(50, 1000)
-      if (service.sessionState?.setRevisions) {
-        await service.sessionState.setRevisions(
-          Number(service.client.revision || 0),
-          Number(service.client.globalRevision || 0),
-          Number(service.client.individualRevision || 0),
-        )
-      }
-    } catch {}
-    const result = await service.client.getAllMessageBoxes({
-      lastMessagesPerMessageBoxCount: 1,
-      ...(args.limit ? { messageBoxCountLimit: args.limit } : {}),
-      withUnreadCount: true,
+    const snapshots = await listConversationSnapshots(service, {
+      limit: args.limit,
+      includeSquare: true,
+      squareLimit: args.limit ?? 100,
     })
-    const boxes = result.messageBoxes || []
-    const chatIds = boxes.map((box: any) => box.id).filter(Boolean)
-    const names = await resolveConversationNames(service, chatIds)
-
-    // Resolve contacts picture paths
-    const userMids = chatIds.filter((id: string) => id.startsWith('u'))
-    const contactMap = new Map<string, any>()
-    if (userMids.length > 0) {
-      try {
-        const contacts = await service.client.getContacts(userMids)
-        for (const c of contacts || []) {
-          if (c?.mid) contactMap.set(c.mid, c)
-        }
-      } catch {}
-    }
-
-    const conversations: CliConversationJsonItem[] = await Promise.all(
-      boxes.map(async (box: any) => {
-        let lastMsg = latestMessage(box.lastMessages)
-        const boxDeliveredTime = Number(
-          box.lastDeliveredMessageId?.deliveredTime || 0,
-        )
-        // Some LINE responses return a lastMessages array that lags the
-        // last-delivered cursor. Fetch one message only for that box so the
-        // inbox preview and date cannot remain days behind.
-        if (
-          box.id &&
-          (!lastMsg || messageTimestamp(lastMsg) < boxDeliveredTime)
-        ) {
-          try {
-            const recent = await service.getRecentMessages(box.id, 1)
-            const candidate = latestMessage(recent)
-            if (
-              candidate &&
-              messageTimestamp(candidate) >= messageTimestamp(lastMsg)
-            ) {
-              lastMsg = candidate
-            }
-          } catch {}
-        }
-        let preview = '[yomi:no_message]'
-        let timestamp = 0
-
-        if (lastMsg) {
-          timestamp = messageTimestamp(lastMsg)
-          const rich = isRichContentType(Number(lastMsg.contentType))
-            ? richFields(lastMsg)
-            : null
-          const rawPreview =
-            Number(lastMsg.contentType) === 6
-              ? callHistoryPreview(
-                  lastMsg.text,
-                  lastMsg.from === service.profile?.mid,
-                )
-              : rich?.altText ||
-                messageAltText(lastMsg.contentMetadata) ||
-                sanitizeMessagePreview(lastMsg.text)
-          if (rawPreview) {
-            preview = rawPreview
+    const conversations: CliConversationJsonItem[] = snapshots.map(
+      (snapshot) => {
+        const timestamp = snapshot.lastMessageAt
+        let preview = snapshot.previewText
+        if (!preview) {
+          if (snapshot.contentType) {
+            preview = messagePlaceholder(snapshot.contentType)
+          } else if (snapshot.hasRawText) {
+            preview = messagePlaceholder(0, true)
           } else {
-            const decrypted = await decryptLineMessage(
-              service.e2eeManager,
-              lastMsg,
-              box.id,
-            )
-            const decryptedPreview = sanitizeMessagePreview(decrypted?.text)
-            if (decryptedPreview) preview = decryptedPreview
-            else if (lastMsg.contentType)
-              preview = messagePlaceholder(Number(lastMsg.contentType))
-            else if (lastMsg.text) preview = messagePlaceholder(0, true)
+            preview = '[yomi:no_message]'
           }
         }
-
-        const isGroup = box.id?.startsWith('c') || box.id?.startsWith('r')
-        const defaultTitle = isGroup ? '群組對話' : '好友對話'
-        const title = names.get(box.id) || defaultTitle
-        const chatCached = service.chatCache.get(box.id)
-        const contact = contactMap.get(box.id)
-
-        let picPath: string | null = null
-        if (isGroup && chatCached?.picturePath) {
-          picPath = chatCached.picturePath
-        } else if (!isGroup && contact?.picturePath) {
-          picPath = contact.picturePath
-        }
-
-        const pictureUrl = picPath
-          ? `https://obs.line-scdn.net/${picPath.replace(/^\/+/, '')}`
-          : null
-        const isMuted = isGroup
-          ? Boolean(chatCached?.notificationDisabled)
-          : Boolean(
-              contact?.notificationDisabled ?? chatCached?.notificationDisabled,
-            )
-        const unreadCount = box.unreadCount ?? 0
-
+        const defaultTitle = snapshot.isGroup ? '群組對話' : '好友對話'
         return {
-          id: box.id,
-          title,
+          id: snapshot.id,
+          title: snapshot.isSquare
+            ? (snapshot.name ?? '')
+            : snapshot.name || defaultTitle,
           lastMessage: preview.replace(/\n+/g, ' ').trim(),
           timeString: formatTimestamp(timestamp),
           timestamp,
-          unreadCount,
-          isMuted,
-          isGroup,
+          unreadCount: snapshot.unreadCount,
+          isMuted: snapshot.isMuted,
+          isGroup: snapshot.isGroup,
           hasMention: false,
-          pictureUrl,
-          isOfficial: Boolean(contact?.isOfficial),
+          pictureUrl: snapshot.pictureUrl,
+          isOfficial: snapshot.isOfficial,
           attentionScore: 0,
           attentionTier: 'pending' as AttentionTier,
           attentionReason: 'pending',
         }
-      }),
+      },
     )
-
-    // OpenChat (SquareService) is a separate inbox. Its `m...`/legacy `t...`
-    // chats never
-    // appear in TalkService message boxes, so merge the two authoritative
-    // lists before attention scoring and sorting. SquareChatStatus supplies
-    // the authoritative latest message cheaply enough for background polls.
-    try {
-      const squareChats = await service.client.getJoinedSquareChats(
-        args.limit ?? 100,
-      )
-      const hydratedSquareChats = await Promise.all(
-        squareChats.map(async (chat: any) => {
-          if (chat.lastMessage) return chat
-          let hydrated = chat
-          try {
-            const status = await service.client.getSquareChatStatus(chat.id)
-            hydrated = {
-              ...chat,
-              lastMessage: status?.[3]?.[1] || null,
-              lastSenderName: status?.[4] || null,
-              unreadCount: Number(status?.[5]?.[2] || chat.unreadCount),
-            }
-          } catch {}
-          if (isRenderableSquareMessage(hydrated.lastMessage)) return hydrated
-          try {
-            const messages = await service.client.getSquareChatMessages(
-              chat.id,
-              100,
-            )
-            return {
-              ...hydrated,
-              lastMessage:
-                [...messages].reverse().find(isRenderableSquareMessage) ?? null,
-            }
-          } catch {
-            return hydrated
-          }
-        }),
-      )
-      for (const chat of hydratedSquareChats) {
-        if (conversations.some((item) => item.id === chat.id)) continue
-        const last = chat.lastMessage
-        const timestamp = Number(
-          last?.createdTime || last?.[6] || last?.[5] || 0,
-        )
-        const { contentType, text } = squareMessageContent(last)
-        conversations.push({
-          id: chat.id,
-          title: chat.name,
-          lastMessage:
-            text ||
-            (contentType
-              ? messagePlaceholder(contentType)
-              : '[yomi:no_message]'),
-          timeString: formatTimestamp(timestamp),
-          timestamp,
-          unreadCount: chat.unreadCount,
-          isMuted: chat.isMuted,
-          isGroup: true,
-          hasMention: false,
-          pictureUrl: chat.pictureHash
-            ? `https://obs.line-scdn.net/${chat.pictureHash}`
-            : null,
-          isOfficial: false,
-          attentionScore: 0,
-          attentionTier: 'pending',
-          attentionReason: 'pending',
-        })
-      }
-    } catch {
-      // Older/regional accounts may not expose SquareService. Ordinary LINE
-      // conversations must remain usable when OpenChat discovery is absent.
-    }
 
     const cache = await loadAttentionCache()
     const pending: number[] = []
@@ -865,24 +393,13 @@ export async function cliGetChatMessagesJson(
         timeString: formatTimestamp(message.createdTime),
         timestamp: message.createdTime,
         contentType: message.contentType,
-        mediaType:
-          (
-            {
-              1: 'image',
-              2: 'video',
-              3: 'audio',
-              7: 'sticker',
-              14: 'file',
-              17: 'rich',
-              22: 'rich',
-            } as Record<number, string>
-          )[message.contentType] || null,
+        mediaType: messageMediaType(message.contentType),
         mediaUrl:
-          message.contentType === 7 && message.contentMetadata?.STKID
-            ? `https://stickershop.line-scdn.net/stickershop/v1/sticker/${message.contentMetadata.STKID}/android/sticker.png`
+          message.contentType === 7
+            ? stickerImageUrl(message.contentMetadata?.STKID)
             : null,
         actionUrl: null,
-        fileName: message.contentMetadata?.FILE_NAME || null,
+        fileName: messageFileName(message),
         isDecryptFailure: false,
         isUnsent: false,
         mentionRanges: [],
@@ -925,20 +442,11 @@ export async function cliGetChatMessagesJson(
           .filter(Boolean),
       ),
     )
-    const names = await resolveSenderNames(service, mids)
-
     const userMids = Array.from(
       new Set(mids.filter((m: string) => m.startsWith('u'))),
     )
-    const contactMap = new Map<string, any>()
-    if (userMids.length > 0) {
-      try {
-        const contacts = await service.client.getContacts(userMids)
-        for (const c of contacts || []) {
-          if (c?.mid) contactMap.set(c.mid, c)
-        }
-      } catch {}
-    }
+    const contactMap = await resolveContacts(service, userMids)
+    const names = await resolveSenderNames(service, mids)
 
     const selfMid = service.profile?.mid
     const selfName = service.profile?.displayName || '我'
@@ -960,18 +468,9 @@ export async function cliGetChatMessagesJson(
 
       const contentType = Number(m.contentType || 0)
       const metadata = m.contentMetadata || {}
-      const mediaText = parseMediaText(m.text)
       const stickerId = metadata.STKID || metadata.stickerId
-      const rich = isRichContentType(contentType) ? richFields(m) : null
-      let text = sanitizeMessagePreview(m.text)
-      if (contentType === 6) text = callHistoryPreview(m.text, isSelf)
-      if (contentType === 18) text = interpretChatEvent(m, names)
-      if (rich?.altText) text = rich.altText
-      if (!text) {
-        text = messageFallback(m)
-      }
-
-      const timestamp = Number(m.deliveredTime || m.createdTime || 0)
+      const rich =
+        contentType === 17 || contentType === 22 ? richFields(m) : null
 
       return {
         id: String(m.id),
@@ -979,41 +478,16 @@ export async function cliGetChatMessagesJson(
         fromName,
         fromPictureUrl,
         isSelf,
-        text,
-        timeString: formatTimestamp(timestamp),
-        timestamp,
+        text: messageDisplayText(m, { isSelf, names }),
+        timeString: formatTimestamp(messageTimestamp(m)),
+        timestamp: messageTimestamp(m),
         contentType,
-        mediaType:
-          (
-            {
-              1: 'image',
-              2: 'video',
-              3: 'audio',
-              6: 'call',
-              7: 'sticker',
-              14: 'file',
-              17: 'rich',
-              22: 'rich',
-            } as Record<number, string>
-          )[contentType] || null,
+        mediaType: messageMediaType(contentType),
         mediaUrl:
-          rich?.mediaUrl ||
-          (stickerId
-            ? `https://stickershop.line-scdn.net/stickershop/v1/sticker/${stickerId}/android/sticker.png`
-            : null),
+          rich?.mediaUrl || (stickerId ? stickerImageUrl(stickerId) : null),
         actionUrl: rich?.actionUrl || null,
         flexDocument: rich?.flexDocument || null,
-        fileName:
-          (typeof mediaText.fileName === 'string'
-            ? mediaText.fileName
-            : null) ||
-          (typeof metadata.FILE_NAME === 'string'
-            ? metadata.FILE_NAME
-            : null) ||
-          (typeof metadata.FILE_NAME_ORIGINAL === 'string'
-            ? metadata.FILE_NAME_ORIGINAL
-            : null) ||
-          (typeof metadata.name === 'string' ? metadata.name : null),
+        fileName: messageFileName(m),
         isDecryptFailure: Boolean(m.e2eeDecryptFailure),
         isUnsent: metadata.UNSENT === 'true',
         mentionRanges: parseMentionRanges(metadata),
@@ -1032,10 +506,12 @@ export async function cliGetChatMessagesJson(
 export async function cliMarkReadJson(
   chatId: string,
   messageId?: string,
+  activeService?: LineProtocolService,
 ): Promise<{ success: boolean; marked: boolean }> {
-  const service = new LineProtocolService()
-  const ok = await service.resumeSession()
-  if (!ok) return { success: false, marked: false }
+  const service = activeService ?? new LineProtocolService()
+  if (!activeService && !(await service.resumeSession())) {
+    return { success: false, marked: false }
+  }
 
   try {
     const res = await service.markChatRead(chatId, messageId)
@@ -1045,41 +521,36 @@ export async function cliMarkReadJson(
   }
 }
 
-export async function cliRecentSummary(): Promise<string> {
-  const service = new LineProtocolService()
-  const ok = await service.resumeSession()
-  if (!ok) {
+export async function cliRecentSummary(
+  activeService?: LineProtocolService,
+): Promise<string> {
+  const service = activeService ?? new LineProtocolService()
+  if (!activeService && !(await service.resumeSession())) {
     return '【LINE 狀態】尚未連線或憑證已過期，請先於選單列重新登入。'
   }
 
   try {
-    const result = await handleListConversations(service, { limit: 12 })
-    const rawText = result.content?.[0]?.text || ''
-
+    const snapshots = await listConversationSnapshots(service, {
+      limit: 12,
+      includeSquare: true,
+      squareLimit: 12,
+    })
     const name = service.profile?.displayName || 'LINE User'
     let output = `【LINE 即時訊息摘要 — ${name}】\n• 加密狀態：Letter-Sealing (E2EE) 已解密安全連線\n\n`
-
-    // Parse TOON format lines
-    const lines = rawText.split('\n').filter((l) => l.trim().length > 0)
-    const chats: Array<{ name: string; unread: number; preview: string }> = []
-
-    for (const line of lines) {
-      if (line.startsWith('[') || line.includes('{id,')) continue
-      // Format: id,lastMessagePreview,name,unreadCount
-      // Note that preview might contain quotes or escaped newlines
-      const trimmed = line.trim()
-      const parts = trimmed.split(',')
-      if (parts.length >= 4) {
-        const unread = parseInt(parts[parts.length - 1], 10) || 0
-        const chatName = parts[parts.length - 2] || '聊天室'
-        const previewRaw = parts.slice(1, parts.length - 2).join(',')
-        const preview =
-          previewRaw === 'null'
-            ? '(無文字或貼圖/媒體)'
-            : previewRaw.replace(/^"|"$/g, '').replace(/\\n/g, ' ')
-        chats.push({ name: chatName, unread, preview })
-      }
-    }
+    const acc = createPhiAccumulator()
+    const chats = snapshots.map((snapshot) => ({
+      name: maskInto(
+        acc,
+        snapshot.name || (snapshot.isGroup ? '群組對話' : '好友對話'),
+      ),
+      unread: snapshot.unreadCount,
+      preview: maskInto(
+        acc,
+        snapshot.previewText
+          ? snapshot.previewText.replace(/\n+/g, ' ').trim()
+          : '(無文字或貼圖/媒體)',
+      ),
+    }))
 
     if (chats.length > 0) {
       chats.forEach((chat) => {

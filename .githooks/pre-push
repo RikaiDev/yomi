@@ -2,6 +2,8 @@
 # Block pushes that introduce dead code or type/lint regressions.
 # Configured repo-wide via core.hooksPath=.githooks (see CONTRIBUTING/setup).
 set -e
+echo "pre-push ▸ one-owner guard…"
+npm run --silent guard:one-owner
 echo "pre-push ▸ typecheck…"
 npm run --silent typecheck
 echo "pre-push ▸ knip (dead code)…"

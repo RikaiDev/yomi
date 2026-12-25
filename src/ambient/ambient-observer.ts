@@ -1,3 +1,8 @@
+import { parseMentionMids } from '../line/core/mention.js'
+import {
+  attachmentMediaType,
+  stickerImageUrl,
+} from '../line/core/message-content.js'
 import { sanitizeMessagePreview } from '../line/core/message-preview.js'
 import { LineProtocolService } from '../line/core/service.js'
 import {
@@ -18,33 +23,8 @@ export type {
   AmbientObservationStatus,
 }
 
-function mediaType(contentType: number): string | null {
-  return (
-    (
-      {
-        1: 'image',
-        2: 'video',
-        3: 'audio',
-        7: 'sticker',
-        14: 'file',
-      } as Record<number, string>
-    )[contentType] ?? null
-  )
-}
-
 function mentionMids(metadata: any): string[] {
-  try {
-    const value =
-      typeof metadata?.MENTION === 'string'
-        ? JSON.parse(metadata.MENTION)
-        : metadata?.MENTION
-    const mentions = value?.MENTIONEES ?? value?.MENTIONS ?? []
-    return mentions
-      .map((item: any) => item?.M ?? item?.mid)
-      .filter((mid: unknown): mid is string => typeof mid === 'string')
-  } catch {
-    return []
-  }
+  return parseMentionMids(metadata)
 }
 
 export function normalizeSquareObservationRows(
@@ -57,7 +37,7 @@ export function normalizeSquareObservationRows(
       .map((message) => [String(message.fromMid), String(message.fromName)]),
   )
   return messages.map((message) => {
-    const type = mediaType(Number(message.contentType ?? 0))
+    const type = attachmentMediaType(Number(message.contentType ?? 0))
     const mentions = mentionMids(message.contentMetadata)
     return {
       messageId: String(message.id),
@@ -73,8 +53,8 @@ export function normalizeSquareObservationRows(
         chat.memberMid && mentions.includes(String(chat.memberMid)),
       ),
       sourceUrl:
-        type === 'sticker' && message.contentMetadata?.STKID
-          ? `https://stickershop.line-scdn.net/stickershop/v1/sticker/${message.contentMetadata.STKID}/android/sticker.png`
+        type === 'sticker'
+          ? stickerImageUrl(message.contentMetadata?.STKID)
           : null,
       mentionNames: mentions
         .map((mid) => senderNames.get(mid))
@@ -95,9 +75,10 @@ export function buildAmbientObservations(
 export async function scanAmbientObservations(
   requestedWindowStart?: number,
   now = Date.now(),
+  activeService?: LineProtocolService,
 ): Promise<AmbientObservationReport> {
-  const service = new LineProtocolService()
-  if (!(await service.resumeSession()))
+  const service = activeService ?? new LineProtocolService()
+  if (!activeService && !(await service.resumeSession()))
     throw new Error('LINE session unavailable')
 
   const windowStart = Math.max(

@@ -24,6 +24,9 @@ jobs:
 
       - run: bun install
 
+      - name: One-owner guard
+        run: bun run guard:one-owner
+
       - name: Type-check (tsc)
         run: bun run build
 

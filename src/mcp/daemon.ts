@@ -40,6 +40,8 @@ import {
   StdioServerTransport,
   serveStdio,
 } from '@modelcontextprotocol/server/stdio'
+import { executeBridgeCommand } from '../bridge/commands.js'
+import { isBridgeCommand } from '../bridge/contract.js'
 import { LineProtocolService } from '../line/core/service.js'
 import { startCapture } from '../search/capture.js'
 import { getDefaultEmbedder } from '../search/default-embedder.js'
@@ -698,8 +700,80 @@ async function startDaemonServerLocked(
           session: service.profile ? { mid: service.profile.mid } : null,
           loginRequired: service.loginRequired ?? false,
           socketPath: daemonSocketPath(),
+          bridge: true,
         }),
       )
+      return
+    }
+
+    // Desktop bridge: execute one allowlisted command against the daemon's
+    // single LINE session. Loopback only; the MCP endpoint on the same socket
+    // already grants this local trust boundary.
+    if (req.url === '/bridge') {
+      const remote = req.socket.remoteAddress || ''
+      if (
+        remote !== '127.0.0.1' &&
+        remote !== '::1' &&
+        remote !== '::ffff:127.0.0.1'
+      ) {
+        res.writeHead(403, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: 'loopback only' }))
+        return
+      }
+      if (req.method !== 'POST') {
+        res.writeHead(405, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: 'POST only' }))
+        return
+      }
+      let raw = ''
+      try {
+        let size = 0
+        const chunks: Buffer[] = []
+        for await (const chunk of req) {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+          size += buf.length
+          if (size > 1024 * 1024) throw new Error('bridge body too large')
+          chunks.push(buf)
+        }
+        raw = Buffer.concat(chunks).toString('utf8')
+      } catch (error: any) {
+        res.writeHead(413, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: error?.message ?? String(error) }))
+        return
+      }
+      let payload: any
+      try {
+        payload = JSON.parse(raw || '{}')
+      } catch {
+        res.writeHead(400, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: 'invalid JSON body' }))
+        return
+      }
+      const command =
+        typeof payload?.command === 'string' ? payload.command : ''
+      if (!isBridgeCommand(command)) {
+        res.writeHead(400, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: 'command not allowed' }))
+        return
+      }
+      const args = Array.isArray(payload?.args)
+        ? payload.args.filter(
+            (value: unknown): value is string => typeof value === 'string',
+          )
+        : []
+      const options =
+        payload?.options && typeof payload.options === 'object'
+          ? payload.options
+          : {}
+      const startedAt = Date.now()
+      const result = await executeBridgeCommand(service, command, args, options)
+      log.info('daemon.bridge', {
+        command,
+        elapsed_ms: Date.now() - startedAt,
+        exit_code: result.exitCode,
+      })
+      res.writeHead(200, { 'content-type': 'application/json' })
+      res.end(JSON.stringify(result))
       return
     }
 

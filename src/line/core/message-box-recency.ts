@@ -1,7 +1,18 @@
 import type { LineProtocolService } from './service.js'
 
-function messageTimestamp(message: any): number {
+/** Newest LINE activity time of one message, in epoch milliseconds. */
+export function messageTimestamp(message: any): number {
   return Number(message?.deliveredTime || message?.createdTime || 0)
+}
+
+/** Most recent message in a list, or null when the list is empty. */
+export function latestMessage(messages: any[] | undefined): any | null {
+  if (!Array.isArray(messages) || messages.length === 0) return null
+  return messages.reduce((latest, candidate) =>
+    messageTimestamp(candidate) >= messageTimestamp(latest)
+      ? candidate
+      : latest,
+  )
 }
 
 /** Newest activity time of one message box, in epoch milliseconds. */
@@ -12,6 +23,32 @@ export function boxActivity(box: any): number {
     : []
   return Math.max(cursorTime, ...lastTimes, 0)
 }
+
+export interface ListBoxesOptions {
+  withUnreadCount: boolean
+  /** Server page size per getMessageBoxes call (default: client's 100). */
+  pageSize?: number
+  /** Reuse a snapshot for this long while the client revision is unchanged. */
+  maxAgeMs?: number
+}
+
+/**
+ * A message-box snapshot may be reused while the LINE sync revision is
+ * unchanged: every new message, read receipt, or box metadata change arrives
+ * as a sync operation and advances that revision. The short TTL additionally
+ * bounds staleness if a sync poll has not yet observed an external change.
+ */
+const BOX_CACHE_TTL_MS = 5000
+const boxCache = new WeakMap<
+  object,
+  {
+    revision: number
+    withUnreadCount: boolean
+    pageSize: number
+    at: number
+    boxes: any[]
+  }
+>()
 
 /**
  * Every message box, most recently active first.
@@ -24,13 +61,42 @@ export function boxActivity(box: any): number {
  */
 export async function listBoxesByRecency(
   service: LineProtocolService,
-  options: { withUnreadCount: boolean },
+  options: ListBoxesOptions,
 ): Promise<any[]> {
+  const revision = Number(service.client?.revision)
+  const cacheable = Number.isFinite(revision) && revision >= 0
+  const pageSize = options.pageSize ?? 100
+  const maxAgeMs = options.maxAgeMs ?? BOX_CACHE_TTL_MS
+  const now = Date.now()
+  if (cacheable) {
+    const cached = boxCache.get(service)
+    if (
+      cached &&
+      cached.revision === revision &&
+      cached.withUnreadCount === options.withUnreadCount &&
+      cached.pageSize === pageSize &&
+      maxAgeMs > 0 &&
+      now - cached.at < maxAgeMs
+    ) {
+      return cached.boxes
+    }
+  }
   const result = await service.client.getAllMessageBoxes({
     lastMessagesPerMessageBoxCount: 1,
+    ...(pageSize !== 100 ? { messageBoxCountLimit: pageSize } : {}),
     withUnreadCount: options.withUnreadCount,
   })
-  return [...(result.messageBoxes || [])].sort(
+  const boxes = [...(result.messageBoxes || [])].sort(
     (a: any, b: any) => boxActivity(b) - boxActivity(a),
   )
+  if (cacheable) {
+    boxCache.set(service, {
+      revision,
+      withUnreadCount: options.withUnreadCount,
+      pageSize,
+      at: now,
+      boxes,
+    })
+  }
+  return boxes
 }

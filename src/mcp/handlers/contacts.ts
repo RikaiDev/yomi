@@ -1,18 +1,14 @@
+import {
+  type ContactSummary,
+  contactSummary,
+  resolveContacts,
+  resolveUserNames,
+} from '../../line/core/names.js'
 import type { LineProtocolService } from '../../line/core/service.js'
 import { createCliLogger } from '../../util/log.js'
-import { contactDisplayName, resolveUserNames } from '../names.js'
 import { jsonResult, toolError, toonResult } from './shared.js'
 
 const log = createCliLogger('Yomi')
-
-/** One resolved LINE contact/member shape shared by the contact/group tools. */
-interface ContactSummary {
-  mid: string
-  /** Name as shown in the user's LINE app (user-set name when present). */
-  displayName: string | null
-  /** The friend's own profile name; only present when the user renamed them. */
-  profileName?: string | null
-}
 
 /**
  * Fetch and normalize the authenticated user's full friend list in one
@@ -31,23 +27,14 @@ async function fetchAllContacts(
   if (!Array.isArray(mids) || mids.length === 0) {
     return []
   }
-  const contacts = await service.client.getContacts(mids)
+  const resolved = await resolveContacts(service, mids)
   const summaries: ContactSummary[] = []
-  for (const contact of contacts as any[]) {
-    if (!contact?.mid) {
-      continue
-    }
-    const name = contactDisplayName(contact)
-    if (name) {
-      service.nameCache.set(contact.mid, name)
-    }
-    summaries.push({
-      mid: contact.mid,
-      displayName: name,
-      ...(contact.displayNameOverridden && contact.displayName
-        ? { profileName: contact.displayName }
-        : {}),
-    })
+  for (const mid of mids) {
+    const summary = contactSummary(
+      service,
+      resolved.get(mid) ?? service.contactCache?.get(mid),
+    )
+    if (summary) summaries.push(summary)
   }
   return summaries
 }
@@ -203,20 +190,8 @@ function contactSummaries(
   const items = Array.isArray(result) ? result : [result]
   const summaries: ContactSummary[] = []
   for (const contact of items as any[]) {
-    if (!contact?.mid) {
-      continue
-    }
-    const name = contactDisplayName(contact)
-    if (name) {
-      service.nameCache.set(contact.mid, name)
-    }
-    summaries.push({
-      mid: contact.mid,
-      displayName: name,
-      ...(contact.displayNameOverridden && contact.displayName
-        ? { profileName: contact.displayName }
-        : {}),
-    })
+    const summary = contactSummary(service, contact)
+    if (summary) summaries.push(summary)
   }
   return summaries
 }

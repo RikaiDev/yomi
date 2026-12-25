@@ -7,8 +7,8 @@ import {
   newestMessageWindow,
   parseEmojiRanges,
   richFields,
-  sanitizeMessagePreview,
-} from './query.js'
+} from './message-content.js'
+import { sanitizeMessagePreview } from './message-preview.js'
 
 test('maps LINE sticon replacement ranges to CDN images', () => {
   const ranges = parseEmojiRanges({

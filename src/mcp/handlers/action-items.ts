@@ -8,14 +8,21 @@
  * evidence for inspection. Read-only: no marks-read, no index writes.
  */
 
-import { CONTENT_TYPE } from '../../line/core/constants.js'
-import { listBoxesByRecency } from '../../line/core/message-box-recency.js'
+import { CONTENT_TYPE, CONTENT_TYPE_LABELS } from '../../line/core/constants.js'
+import { parseMentionEntries } from '../../line/core/mention.js'
+import {
+  listBoxesByRecency,
+  messageTimestamp,
+} from '../../line/core/message-box-recency.js'
 import { sanitizeMessagePreview } from '../../line/core/message-preview.js'
+import {
+  resolveConversationNames,
+  resolveSenderNames,
+} from '../../line/core/names.js'
 import type { LineProtocolService } from '../../line/core/service.js'
 import { getDefaultEmbedder } from '../../search/default-embedder.js'
 import type { Embedder } from '../../search/embedder.js'
 import { getExcludedChatIds } from '../../search/scope.js'
-import { resolveConversationNames, resolveSenderNames } from '../names.js'
 import { createPhiAccumulator, maskInto, phiNote } from '../phi-guard.js'
 import { toonText } from './shared.js'
 
@@ -134,10 +141,6 @@ async function classifyIntent(
   })
 }
 
-function messageTimestamp(message: any): number {
-  return Number(message?.deliveredTime || message?.createdTime || 0)
-}
-
 function isMe(message: any, myMid: string | null): boolean {
   return Boolean(myMid) && message?.from === myMid
 }
@@ -163,39 +166,18 @@ function isMeaningful(message: any): boolean {
 }
 
 function contentTypeLabel(ct: number): string {
-  const map: Record<number, string> = {
-    [CONTENT_TYPE.IMAGE]: 'image',
-    [CONTENT_TYPE.VIDEO]: 'video',
-    [CONTENT_TYPE.AUDIO]: 'audio',
-    [CONTENT_TYPE.FILE]: 'file',
-    [CONTENT_TYPE.LOCATION]: 'location',
-    [CONTENT_TYPE.CONTACT]: 'contact',
-    [CONTENT_TYPE.STICKER]: 'sticker',
-    [CONTENT_TYPE.RICH]: 'rich',
-    [CONTENT_TYPE.FLEX]: 'flex',
-  }
-  return map[ct] ?? ''
+  return CONTENT_TYPE_LABELS[ct] ?? ''
 }
 
 function mentionsSomeone(
   message: any,
   myMid: string | null,
 ): { me: boolean; all: boolean } {
-  const raw = message?.contentMetadata?.MENTION
-  let all = false
-  let me = false
-  if (raw) {
-    try {
-      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
-      const list = parsed?.MENTIONEES ?? parsed?.MENTIONS ?? []
-      for (const m of list) {
-        if (m?.A === 1 || m?.all === 1) all = true
-        const mid = String(m?.M ?? m?.mid ?? '')
-        if (myMid && mid === myMid) me = true
-      }
-    } catch {}
+  const entries = parseMentionEntries(message?.contentMetadata) ?? []
+  return {
+    me: Boolean(myMid) && entries.some((entry) => entry.mid === myMid),
+    all: entries.some((entry) => entry.all),
   }
-  return { me, all }
 }
 
 function messagePreview(message: any): string {

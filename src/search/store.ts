@@ -199,21 +199,6 @@ export function getDb(): Database {
   handle.exec(`
     CREATE INDEX IF NOT EXISTS embeddings_model ON embeddings(model);
   `)
-  // Observability/resume cursor for the continuous capture loop (see
-  // ../search/capture.ts): a single-row table recording the LINE sync
-  // revision counters as of the last successful capture flush. Capture
-  // itself is idempotent (collectMessages upserts), so this is not load-
-  // bearing for correctness — it exists so a future resume path or
-  // diagnostics can see where capture last got to.
-  handle.exec(`
-    CREATE TABLE IF NOT EXISTS capture_state (
-      id INTEGER PRIMARY KEY CHECK (id = 1),
-      revision INTEGER,
-      globalRevision INTEGER,
-      individualRevision INTEGER,
-      updatedAt INTEGER
-    );
-  `)
   // Facts about people that the owner stated OUTSIDE the indexed LINE
   // conversations — in a chat with an assistant, in a command, or in a note.
   // The persona graph can only find roles that were written down somewhere;
@@ -1368,21 +1353,4 @@ export function getPersonaState(): {
     messageCount: Number(row.messageCount ?? 0),
     roleCount: Number(row.roleCount ?? 0),
   }
-}
-
-export function saveCaptureState(state: {
-  revision: number
-  globalRevision: number
-  individualRevision: number
-  updatedAt: number
-}): void {
-  getDb().exec(
-    'INSERT INTO capture_state (id, revision, globalRevision, individualRevision, updatedAt) VALUES (1, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET revision = excluded.revision, globalRevision = excluded.globalRevision, individualRevision = excluded.individualRevision, updatedAt = excluded.updatedAt',
-    [
-      state.revision,
-      state.globalRevision,
-      state.individualRevision,
-      state.updatedAt,
-    ],
-  )
 }

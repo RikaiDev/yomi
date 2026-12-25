@@ -18,8 +18,7 @@
  */
 
 import { readFileSync, unlinkSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { yomiDataPath } from '../util/data-dir.js'
 import { createCliLogger } from '../util/log.js'
 
 const log = createCliLogger('Yomi')
@@ -54,16 +53,7 @@ export interface CaptureLock {
 }
 
 function lockPath(): string {
-  const override = process.env.YOMI_DATA_DIR
-  const dir = override
-    ? override
-    : process.platform === 'darwin'
-      ? join(homedir(), 'Library', 'Application Support', 'yomi')
-      : join(
-          process.env.XDG_DATA_HOME ?? join(homedir(), '.local', 'share'),
-          'yomi',
-        )
-  return join(dir, 'capture.lock')
+  return yomiDataPath('capture.lock')
 }
 
 /**

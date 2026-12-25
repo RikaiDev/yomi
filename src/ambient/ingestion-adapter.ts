@@ -1,6 +1,19 @@
+import { parseMentionMids } from '../line/core/mention.js'
+import {
+  listBoxesByRecency,
+  messageTimestamp,
+} from '../line/core/message-box-recency.js'
+import {
+  attachmentMediaType,
+  stickerImageUrl,
+} from '../line/core/message-content.js'
 import { sanitizeMessagePreview } from '../line/core/message-preview.js'
+import {
+  resolveContacts,
+  resolveConversationNames,
+  resolveSenderNames,
+} from '../line/core/names.js'
 import type { LineProtocolService } from '../line/core/service.js'
-import { resolveConversationNames, resolveSenderNames } from '../mcp/names.js'
 import { computeEventId } from './journal/crypto.js'
 import type { LineActivityEvent, LineContentType } from './journal/types.js'
 
@@ -11,34 +24,12 @@ export interface IngestionOptions {
   maxMessagesPerChat?: number
 }
 
-function timestamp(message: any): number {
-  return Number(message?.deliveredTime || message?.createdTime || 0)
-}
-
 function mediaType(contentType: number): LineContentType {
-  const map: Record<number, LineContentType> = {
-    1: 'image',
-    2: 'video',
-    3: 'audio',
-    7: 'sticker',
-    14: 'file',
-  }
-  return map[contentType] ?? 'text'
+  return (attachmentMediaType(contentType) ?? 'text') as LineContentType
 }
 
 function mentionMids(metadata: any): string[] {
-  try {
-    const value =
-      typeof metadata?.MENTION === 'string'
-        ? JSON.parse(metadata.MENTION)
-        : metadata?.MENTION
-    const mentions = value?.MENTIONEES ?? value?.MENTIONS ?? []
-    return mentions
-      .map((item: any) => item?.M ?? item?.mid)
-      .filter((mid: unknown): mid is string => typeof mid === 'string')
-  } catch {
-    return []
-  }
+  return parseMentionMids(metadata)
 }
 
 export interface IngestionResult {
@@ -60,13 +51,12 @@ export class LineIngestionAdapter {
     const maxChats = options.maxChats ?? 40
     const maxMessagesPerChat = options.maxMessagesPerChat ?? 100
 
-    const boxesResult = await this.service.client.getAllMessageBoxes({
-      messageBoxCountLimit: 200,
-      lastMessagesPerMessageBoxCount: 1,
+    const allBoxes = await listBoxesByRecency(this.service, {
       withUnreadCount: false,
+      pageSize: 200,
     })
 
-    const boxes = (boxesResult.messageBoxes ?? [])
+    const boxes = allBoxes
       .filter((box: any) => {
         const last = box.lastMessages?.[0]
         return (
@@ -79,7 +69,7 @@ export class LineIngestionAdapter {
       })
       .slice(0, 80)
 
-    if ((boxesResult.messageBoxes ?? []).length === 0) {
+    if (allBoxes.length === 0) {
       throw new Error('LINE returned no message boxes for ambient observation')
     }
 
@@ -98,8 +88,8 @@ export class LineIngestionAdapter {
 
     if (userChatIds.length > 0) {
       try {
-        const contacts = await this.service.client.getContacts(userChatIds)
-        for (const contact of contacts ?? []) {
+        const contacts = await resolveContacts(this.service, userChatIds)
+        for (const contact of contacts.values()) {
           if (contact?.mid && contact?.isOfficial) {
             officialChatIds.add(String(contact.mid))
           }
@@ -120,13 +110,13 @@ export class LineIngestionAdapter {
       )
       if (
         recent.length >= maxMessagesPerChat &&
-        Math.min(...recent.map((message: any) => timestamp(message))) >
+        Math.min(...recent.map((message: any) => messageTimestamp(message))) >
           windowStart
       ) {
         coverageLimited = true
       }
       const messages = recent.filter(
-        (message: any) => timestamp(message) >= windowStart,
+        (message: any) => messageTimestamp(message) >= windowStart,
       )
       const mids = [
         ...new Set(
@@ -159,7 +149,7 @@ export class LineIngestionAdapter {
           opRevision: message.opRevision ? Number(message.opRevision) : null,
           senderMid: message.from ? String(message.from) : null,
           senderName: names.get(message.from) ?? null,
-          sentAt: timestamp(message),
+          sentAt: messageTimestamp(message),
           contentType: type,
           text,
           metadata: {
@@ -171,8 +161,8 @@ export class LineIngestionAdapter {
                 ? String(message.contentMetadata.STKID)
                 : undefined,
             sourceUrl:
-              type === 'sticker' && message.contentMetadata?.STKID
-                ? `https://stickershop.line-scdn.net/stickershop/v1/sticker/${message.contentMetadata.STKID}/android/sticker.png`
+              type === 'sticker'
+                ? stickerImageUrl(message.contentMetadata?.STKID)
                 : null,
           },
           isSelf,
@@ -250,8 +240,8 @@ export class LineIngestionAdapter {
                 .map((mid) => senderNames.get(mid))
                 .filter((name): name is string => Boolean(name)),
               sourceUrl:
-                type === 'sticker' && message.contentMetadata?.STKID
-                  ? `https://stickershop.line-scdn.net/stickershop/v1/sticker/${message.contentMetadata.STKID}/android/sticker.png`
+                type === 'sticker'
+                  ? stickerImageUrl(message.contentMetadata?.STKID)
                   : null,
             },
             isSelf: message.isSelf === true,

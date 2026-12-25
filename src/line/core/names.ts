@@ -1,5 +1,5 @@
 /**
- * Yomi MCP name resolution — turns opaque LINE MIDs into display names.
+ * Yomi name resolution — turns opaque LINE MIDs into display names.
  *
  * LINE MIDs are prefixed by conversation kind (u = 1:1 user, c = group,
  * r = room). For a 1:1 chat the chat id IS the other party's contact MID,
@@ -13,7 +13,8 @@
  * placeholder — callers get `null` and may fall back to the raw MID.
  */
 
-import type { LineProtocolService } from '../line/core/service.js'
+import { parseMentionMids } from './mention.js'
+import type { LineProtocolService } from './service.js'
 
 /**
  * The name the authenticated user sees for a contact in the LINE app.
@@ -33,6 +34,85 @@ export function contactDisplayName(
     | undefined,
 ): string | null {
   return contact?.displayNameOverridden || contact?.displayName || null
+}
+
+function contactCacheOf(service: LineProtocolService): Map<string, any> {
+  if (!service.contactCache) {
+    service.contactCache = new Map<string, any>()
+  }
+  return service.contactCache
+}
+
+/** One resolved LINE contact/member shape shared by the contact tools. */
+export interface ContactSummary {
+  mid: string
+  /** Name as shown in the user's LINE app (user-set name when present). */
+  displayName: string | null
+  /** The friend's own profile name; only present when the user renamed them. */
+  profileName?: string | null
+}
+
+/**
+ * Remember one contact and project it into the shared contact summary.
+ *
+ * @param service - Resumed LineProtocolService owning the caches.
+ * @param contact - Normalized contact from a LINE contact endpoint.
+ * @returns The summary, or null when the contact has no MID.
+ */
+export function contactSummary(
+  service: LineProtocolService,
+  contact: any,
+): ContactSummary | null {
+  if (!contact?.mid) return null
+  contactCacheOf(service).set(contact.mid, contact)
+  const name = contactDisplayName(contact)
+  if (name) service.nameCache.set(contact.mid, name)
+  return {
+    mid: contact.mid,
+    displayName: name,
+    ...(contact.displayNameOverridden && contact.displayName
+      ? { profileName: contact.displayName }
+      : {}),
+  }
+}
+
+/**
+ * Resolve full contact records for user MIDs, caching them per process.
+ *
+ * One network fetch supplies every contact-derived fact callers need (name,
+ * picture, mute, official flag), so a reader never re-fetches a contact just
+ * to read a second field.
+ *
+ * @param service - Resumed LineProtocolService.
+ * @param mids - User MIDs to resolve.
+ * @returns Map of MID to normalized contact record.
+ */
+export async function resolveContacts(
+  service: LineProtocolService,
+  mids: string[],
+): Promise<Map<string, any>> {
+  const unique = Array.from(new Set(mids.filter(Boolean)))
+  const cache = contactCacheOf(service)
+  const resolved = new Map<string, any>()
+  const missing: string[] = []
+  for (const mid of unique) {
+    if (cache.has(mid)) {
+      resolved.set(mid, cache.get(mid))
+    } else {
+      missing.push(mid)
+    }
+  }
+  if (missing.length > 0) {
+    const contacts = await service.client.getContacts(missing)
+    for (const contact of contacts as any[]) {
+      if (!contact?.mid) continue
+      cache.set(contact.mid, contact)
+      resolved.set(contact.mid, contact)
+      const name = contactDisplayName(contact)
+      if (name) service.nameCache.set(contact.mid, name)
+    }
+  }
+  return resolved
 }
 
 /**
@@ -58,12 +138,12 @@ export async function resolveUserNames(
     }
   }
   if (missing.length > 0) {
-    const contacts = await service.client.getContacts(missing)
-    for (const contact of contacts as any[]) {
+    const contacts = await resolveContacts(service, missing)
+    for (const [mid, contact] of contacts) {
       const name = contactDisplayName(contact)
-      if (contact?.mid && name) {
-        service.nameCache.set(contact.mid, name)
-        resolved.set(contact.mid, name)
+      if (name) {
+        service.nameCache.set(mid, name)
+        resolved.set(mid, name)
       }
     }
   }
@@ -140,21 +220,7 @@ async function resolveGroupNames(
 }
 
 function mentionedUserMids(metadata: any): string[] {
-  try {
-    const value =
-      typeof metadata?.MENTION === 'string'
-        ? JSON.parse(metadata.MENTION)
-        : metadata?.MENTION
-    const mentions = value?.MENTIONEES ?? value?.MENTIONS ?? []
-    return mentions
-      .map((item: any) => item?.M ?? item?.mid)
-      .filter(
-        (mid: unknown): mid is string =>
-          typeof mid === 'string' && mid.startsWith('u'),
-      )
-  } catch {
-    return []
-  }
+  return parseMentionMids(metadata).filter((mid) => mid.startsWith('u'))
 }
 
 /** Legacy rooms have no chatName; LINE presents their participant names. */

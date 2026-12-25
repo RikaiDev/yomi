@@ -41,7 +41,7 @@ import {
   FULL_REDERIVE_INTERVAL_MS,
 } from './persona-index.js'
 import { SqliteUnavailableError } from './sqlite.js'
-import { getMaxIndexedMessageTimeByChat, saveCaptureState } from './store.js'
+import { getMaxIndexedMessageTimeByChat } from './store.js'
 
 const log = createCliLogger('Yomi')
 
@@ -145,6 +145,10 @@ export async function startCapture(
     log.info('capture.skipped_other_writer', {})
     return
   }
+  // From here on this process owns the shared sync/capture lifecycle; other
+  // query paths must not issue a competing syncLongPoll (see
+  // ../line/core/conversation-query.ts).
+  service.captureOwner = true
 
   try {
     const chatIds = await selectChatsNeedingCatchup(service)
@@ -167,6 +171,7 @@ export async function startCapture(
     // fails the same way. Log it once, at error, and stop: a WARN here let a
     // Node 20 install poll silently for hours while capturing nothing.
     if (error instanceof SqliteUnavailableError) {
+      service.captureOwner = false
       log.error('capture.unavailable', {
         action: 'capture_disabled_for_this_process',
         error: error.message,
@@ -217,7 +222,6 @@ export async function startCapture(
         error: error?.message ?? String(error),
       })
     }
-    persistCursor(service)
     refreshPersona(service.profile?.mid ?? null, chatIds)
     // New messages are now in the index but probably not embedded yet; let
     // the worker pick them up on its next tick.
@@ -291,23 +295,5 @@ function refreshPersona(selfMid: string | null, chatIds: string[]): void {
     log.warn('capture.persona_incremental_failed', {
       error: error?.message ?? String(error),
     })
-  }
-}
-
-/**
- * Persist the current LINE sync cursor for observability and future resume.
- *
- * @param service - Resumed LineProtocolService.
- */
-function persistCursor(service: LineProtocolService): void {
-  try {
-    saveCaptureState({
-      revision: Number(service.client.revision ?? 0),
-      globalRevision: Number(service.client.globalRevision ?? 0),
-      individualRevision: Number(service.client.individualRevision ?? 0),
-      updatedAt: Date.now(),
-    })
-  } catch {
-    // Cursor persistence is best-effort observability; never let it break capture.
   }
 }

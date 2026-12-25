@@ -10,6 +10,7 @@
  * best-effort resolve display names in list_excluded_chats/get_scope_policy.
  */
 
+import { resolveConversationNames } from '../../line/core/names.js'
 import type { LineProtocolService } from '../../line/core/service.js'
 import {
   addExcludedChatIds,
@@ -17,7 +18,6 @@ import {
   getExcludedChatIds,
   removeExcludedChatIds,
 } from '../../search/scope.js'
-import { resolveConversationNames } from '../names.js'
 import { getPrivacyPolicyText } from '../policy.js'
 import { jsonResult, jsonText, toolError } from './shared.js'
 

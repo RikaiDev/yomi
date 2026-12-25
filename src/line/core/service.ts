@@ -45,6 +45,8 @@ export class LineProtocolService extends EventEmitter {
   public sessionState: any
   public nameCache: Map<string, string>
   public chatCache: Map<string, any>
+  public contactCache: Map<string, any>
+  public captureOwner: boolean
   public e2eeManager: any
   public e2eeWarning: boolean
   public loginRequired: boolean
@@ -217,6 +219,8 @@ export class LineProtocolService extends EventEmitter {
     this.sessionState = new LineSessionState(this.credentialStore)
     this.nameCache = new Map()
     this.chatCache = new Map()
+    this.contactCache = new Map()
+    this.captureOwner = false
     this.e2eeManager = options.e2eeManager || new E2EEKeyManager()
     this.e2eeWarning = false
     this.loginRequired = false

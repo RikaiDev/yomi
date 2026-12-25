@@ -56,3 +56,30 @@ export const CONTENT_TYPE = {
   EXTIMAGE: 21,
   FLEX: 22,
 }
+
+/** Human-readable label for each LINE content type. */
+export const CONTENT_TYPE_LABELS: Record<number, string> = {
+  [CONTENT_TYPE.NONE]: 'none',
+  [CONTENT_TYPE.IMAGE]: 'image',
+  [CONTENT_TYPE.VIDEO]: 'video',
+  [CONTENT_TYPE.AUDIO]: 'audio',
+  [CONTENT_TYPE.HTML]: 'html',
+  [CONTENT_TYPE.PDF]: 'pdf',
+  [CONTENT_TYPE.CALL]: 'call',
+  [CONTENT_TYPE.STICKER]: 'sticker',
+  [CONTENT_TYPE.PRESENCE]: 'presence',
+  [CONTENT_TYPE.GIFT]: 'gift',
+  [CONTENT_TYPE.GROUPBOARD]: 'groupboard',
+  [CONTENT_TYPE.APPLINK]: 'applink',
+  [CONTENT_TYPE.LINK]: 'link',
+  [CONTENT_TYPE.CONTACT]: 'contact',
+  [CONTENT_TYPE.FILE]: 'file',
+  [CONTENT_TYPE.LOCATION]: 'location',
+  [CONTENT_TYPE.POSTNOTIFICATION]: 'postnotification',
+  [CONTENT_TYPE.RICH]: 'rich',
+  [CONTENT_TYPE.CHATEVENT]: 'chatevent',
+  [CONTENT_TYPE.MUSIC]: 'music',
+  [CONTENT_TYPE.PAYMENT]: 'payment',
+  [CONTENT_TYPE.EXTIMAGE]: 'extimage',
+  [CONTENT_TYPE.FLEX]: 'flex',
+}

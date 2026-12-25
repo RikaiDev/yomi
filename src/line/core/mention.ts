@@ -15,10 +15,11 @@
  * - MENTION rides in `contentMetadata`, which is never part of an E2EE
  *   ciphertext payload — it was observed in the clear on a real message.
  *
- * This module only builds and validates that wire shape. It does not
- * resolve display names to MIDs (that guess is out of scope — see
- * `find_contact`/`get_group_members`), and it does not extend the format
- * with anything not listed above.
+ * This module owns both directions of that wire payload: building outbound
+ * metadata and parsing inbound `contentMetadata.MENTION` for every reader.
+ * It does not resolve display names to MIDs (that guess is out of scope — see
+ * `find_contact`/`get_group_members`), and it does not extend the format with
+ * anything not listed above.
  */
 
 /**
@@ -33,6 +34,82 @@ export interface Mention {
   mid: string
   start: number
   end: number
+}
+
+/** One inbound mention entry parsed from `contentMetadata.MENTION`. */
+export interface MentionEntry {
+  mid: string | null
+  start: number
+  end: number
+  name: string | null
+  /** LINE's broadcast flag (`A: 1` / `all: 1`), mentioning everyone. */
+  all: boolean
+}
+
+/**
+ * Parse the raw inbound mention list from message content metadata.
+ *
+ * Accepts the observed wire shape (`{ MENTIONEES: [{ M, S, E }] }`) together
+ * with the older/alternate key names (`MENTIONS`, `mid`, `start`, `end`, `D`,
+ * `name`) that real payloads and fixtures have used. Returns null when the
+ * message carries no mention metadata at all, so callers can keep the
+ * difference between "no mentions field" and "an empty mention list".
+ *
+ * @param metadata - Message contentMetadata (or a payload holding `MENTION`).
+ * @returns Parsed entries, or null when no mention metadata exists.
+ */
+export function parseMentionEntries(metadata: unknown): MentionEntry[] | null {
+  const raw = (metadata as { MENTION?: unknown } | null | undefined)?.MENTION
+  if (raw === undefined || raw === null || raw === '') return null
+  let parsed: any = raw
+  if (typeof raw === 'string') {
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      return []
+    }
+  }
+  const list = parsed?.MENTIONEES ?? parsed?.MENTIONS
+  if (!Array.isArray(list)) return []
+  return list.map((item: any) => {
+    const midRaw = item?.M ?? item?.mid
+    return {
+      mid: midRaw != null && String(midRaw) !== '' ? String(midRaw) : null,
+      start: Number(item?.S ?? item?.start ?? 0),
+      end: Number(item?.E ?? item?.end ?? 0),
+      name:
+        item?.D != null
+          ? String(item.D)
+          : item?.name != null
+            ? String(item.name)
+            : null,
+      all: item?.A === 1 || item?.all === 1,
+    }
+  })
+}
+
+/** Mentioned MIDs, in payload order, dropping entries without a MID. */
+export function parseMentionMids(metadata: unknown): string[] {
+  return (parseMentionEntries(metadata) ?? [])
+    .map((entry) => entry.mid)
+    .filter((mid): mid is string => Boolean(mid))
+}
+
+/** Mention highlight ranges, in UTF-16 code-unit offsets. */
+export function parseMentionRanges(
+  metadata: unknown,
+): Array<{ location: number; length: number }> {
+  return (parseMentionEntries(metadata) ?? []).flatMap((entry) => {
+    if (
+      !Number.isInteger(entry.start) ||
+      !Number.isInteger(entry.end) ||
+      entry.start < 0 ||
+      entry.end <= entry.start
+    ) {
+      return []
+    }
+    return [{ location: entry.start, length: entry.end - entry.start }]
+  })
 }
 
 /**

@@ -23,8 +23,11 @@
  */
 
 import { listBoxesByRecency } from '../line/core/message-box-recency.js'
+import {
+  resolveConversationNames,
+  resolveSenderNames,
+} from '../line/core/names.js'
 import type { LineProtocolService } from '../line/core/service.js'
-import { resolveConversationNames, resolveSenderNames } from '../mcp/names.js'
 import { createCliLogger } from '../util/log.js'
 import type { Embedder } from './embedder.js'
 import { getExcludedChatIds } from './scope.js'

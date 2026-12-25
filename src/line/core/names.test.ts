@@ -1,11 +1,14 @@
 import { expect, test } from 'bun:test'
-import type { LineProtocolService } from '../line/core/service.js'
-import { handleFindContact, handleListContacts } from './handlers/contacts.js'
+import {
+  handleFindContact,
+  handleListContacts,
+} from '../../mcp/handlers/contacts.js'
 import {
   contactDisplayName,
   resolveConversationNames,
   resolveUserNames,
 } from './names.js'
+import type { LineProtocolService } from './service.js'
 
 test('synthesizes a legacy room title from participant names', async () => {
   let getChatsCalls = 0

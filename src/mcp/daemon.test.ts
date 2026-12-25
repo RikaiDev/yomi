@@ -350,6 +350,61 @@ describe('Yomi MCP Daemon', () => {
     }
   })
 
+  test('daemon /bridge runs allowlisted commands on the shared service', async () => {
+    process.env.YOMI_NO_KEYCHAIN = '1'
+    process.env.YOMI_NO_UPDATE_CHECK = '1'
+
+    const { server, port } = await startDaemonServer({
+      port: 0,
+      quiet: true,
+      watchdog: false,
+    })
+    try {
+      const health = (await (
+        await fetch(`http://127.0.0.1:${port}/health`)
+      ).json()) as any
+      expect(health.bridge).toBe(true)
+
+      const res = await fetch(`http://127.0.0.1:${port}/bridge`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          command: 'desktop-inbox',
+          args: [],
+          options: {},
+        }),
+      })
+      expect(res.status).toBe(200)
+      const json = (await res.json()) as any
+      expect(json.exitCode).toBe(0)
+      expect(JSON.parse(json.stdout)).toEqual({
+        session: { connected: false, reason: 'unavailable' },
+        chats: [],
+      })
+
+      const denied = await fetch(`http://127.0.0.1:${port}/bridge`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ command: 'run-shell', args: [] }),
+      })
+      expect(denied.status).toBe(400)
+
+      const wrongMethod = await fetch(`http://127.0.0.1:${port}/bridge`)
+      expect(wrongMethod.status).toBe(405)
+    } finally {
+      server.close()
+      try {
+        rmSync(daemonInfoPath())
+      } catch {}
+      try {
+        rmSync(daemonSocketPath())
+      } catch {}
+      try {
+        rmSync(daemonLockPath())
+      } catch {}
+    }
+  })
+
   test('daemonSocketPath lives in the configured data dir', () => {
     expect(daemonSocketPath()).toBe(join(daemonInfoPath(), '..', 'daemon.sock'))
   })
