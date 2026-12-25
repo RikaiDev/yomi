@@ -55,7 +55,7 @@ export const TOOLS: Tool[] = [
   },
   {
     description:
-      "List LINE conversations (chats, groups, rooms) with unread counts, a preview of the last message, and a human-readable name (group title, or the other party's display name for a 1:1).",
+      "List LINE conversations (chats, groups, rooms) with unread counts, a preview of the last message, its lastMessageTime (epoch milliseconds), and a human-readable name (group title, or the other party's display name for a 1:1).",
     inputSchema: {
       type: 'object' as const,
       properties: {

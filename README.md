@@ -301,7 +301,7 @@ Yomi provides 51 MCP tools. Large read results use [TOON](https://github.com/too
 | Tool | What it does |
 | --- | --- |
 | `get_unread_digest` | Fetch unread conversations and recent messages (decrypted, sender names resolved). Read-only; does not mark messages read. |
-| `list_conversations` | List chats/groups/rooms with unread counts and last-message preview. |
+| `list_conversations` | List chats/groups/rooms with unread counts, last-message preview, and last-message time. |
 | `get_chat_messages` | Read one conversation (decrypted). Supports pagination with `before`. Includes mention metadata when present. |
 | `get_message_media` / `get_message_image` | Fetch a decrypted attachment (image/video/audio/file). |
 | `find_contact` / `list_contacts` | Look up contacts by name, or list contacts. |

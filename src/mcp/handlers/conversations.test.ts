@@ -89,4 +89,16 @@ describe('handleListConversations', () => {
     expect(text).toContain('uaaaa')
     expect(text).not.toContain('c0001')
   })
+
+  test('every conversation carries its last activity time in epoch ms', async () => {
+    const { service } = createService(INBOX)
+    const result = await handleListConversations(service, { limit: 4 })
+    const text = result.content[0].text as string
+
+    expect(text).toContain('last_message_time')
+    expect(text).toContain('1000')
+    expect(text).toContain('900')
+    expect(text).toContain('500')
+    expect(text).toContain('100')
+  })
 })

@@ -1,7 +1,10 @@
 import { MESSAGE_RELATION_REPLY } from '../../line/client/parsers.js'
 import { isSquareChatMid } from '../../line/client/square-service/client.js'
 import { CONTENT_TYPE } from '../../line/core/constants.js'
-import { listBoxesByRecency } from '../../line/core/message-box-recency.js'
+import {
+  boxActivity,
+  listBoxesByRecency,
+} from '../../line/core/message-box-recency.js'
 import { sanitizeMessagePreview } from '../../line/core/message-preview.js'
 import { decryptLineMessage } from '../../line/core/message-query-service.js'
 import type { LineProtocolService } from '../../line/core/service.js'
@@ -183,6 +186,7 @@ export async function handleListConversations(
         ),
         name: names.get(box.id) ?? null,
         unreadCount: box.unreadCount ?? 0,
+        lastMessageTime: messageTimestamp(lastMessage) || boxActivity(box),
       }
     }),
   )
@@ -207,6 +211,9 @@ export async function handleListConversations(
         }
       }
       const preview = sanitizeMessagePreview(last?.[10])
+      const lastMessageTime = Number(
+        last?.createdTime || last?.[6] || last?.[5] || 0,
+      )
       conversations.push({
         id: chat.id,
         lastMessagePreview: maskInto(
@@ -215,6 +222,7 @@ export async function handleListConversations(
         ),
         name: maskInto(acc, chat.name),
         unreadCount: chat.unreadCount,
+        lastMessageTime,
         ...(senderName ? { lastSenderName: maskInto(acc, senderName) } : {}),
       })
     }
