@@ -281,6 +281,56 @@ for (const file of releaseFiles) {
   )
 }
 
+// 11. The daemon and local release verification run from an installed binary
+// (Homebrew or npm/bun -g), never the npx cache or a checkout build.
+// Proven by README's real npx-daemon lines before this rule existed.
+const runtimeScanExempt = new Set(['scripts/guards/check-one-owner.mjs'])
+const runtimeFiles = [
+  ...(existsSync(join(root, 'README.md'))
+    ? [
+        {
+          rel: 'README.md',
+          text: readFileSync(join(root, 'README.md'), 'utf8'),
+        },
+      ]
+    : []),
+  ...[
+    ...walkReleaseFiles(join(root, 'scripts')),
+    ...walkReleaseFiles(join(root, '.github/workflows')),
+    ...['pre-commit', 'pre-push']
+      .map((name) => join(root, '.githooks', name))
+      .filter((abs) => existsSync(abs)),
+  ].map((abs) => ({
+    rel: relative(root, abs).replaceAll('\\', '/'),
+    text: readFileSync(abs, 'utf8'),
+  })),
+].filter((file) => !runtimeScanExempt.has(file.rel))
+
+const runtimePatterns = [
+  {
+    pattern: /\bnpx\b[^\n]*@rikaidev\/yomi[^\n]*\bdaemon\b/,
+    message:
+      'run the daemon from an installed yomi (Homebrew or npm/bun -g), not npx; npm replaces the npx cache on updates',
+  },
+  {
+    pattern: /\.npm\/_npx\b|_npx[\\/]/,
+    message:
+      'never execute Yomi from the npx cache (~/.npm/_npx); install it with Homebrew or npm/bun -g',
+  },
+  {
+    pattern:
+      /\b(?:node|bun|tsx|ts-node)\s+[^\n]*(?:run\.mjs|dist\/|src\/)[^\n]*\bdaemon\b/,
+    message:
+      'run the daemon from an installed binary (Homebrew or npm/bun -g), not from a checkout or build directory',
+  },
+]
+
+for (const file of runtimeFiles) {
+  for (const { pattern, message } of runtimePatterns) {
+    scanLines(file, 'installed-runtime', (line) => pattern.test(line), message)
+  }
+}
+
 if (violations.length > 0) {
   for (const v of violations) {
     console.error(v.rel + ':' + v.line + ' [' + v.rule + '] ' + v.message)

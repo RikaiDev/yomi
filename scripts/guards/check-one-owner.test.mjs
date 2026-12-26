@@ -39,6 +39,15 @@ test('one-owner guard fails on the real prior duplicate implementations', () => 
         'sed -i.bak -e \'s/^  sha256 ".*"/  sha256 "$SHA"/\' "$FORMULA_PATH"',
       ].join('\n'),
     )
+    // Reproduces the real npx-cache daemon whose dist/ vanished on an update.
+    writeFileSync(
+      join(root, 'README.md'),
+      ['```bash', 'npx @rikaidev/yomi daemon start', '```'].join('\n'),
+    )
+    writeFileSync(
+      join(root, 'scripts/run-daemon-from-cache.sh'),
+      'exec "${HOME}/.npm/_npx/ff749a891d446c30/node_modules/@rikaidev/yomi/run.mjs" daemon start --foreground\n',
+    )
     const result = spawnSync(process.execPath, [guard, '--root', root], {
       encoding: 'utf8',
     })
@@ -53,6 +62,7 @@ test('one-owner guard fails on the real prior duplicate implementations', () => 
       'media-kind-map',
       'bridge-entrypoint',
       'release-owner',
+      'installed-runtime',
     ]) {
       expect(stderr).toContain('[' + rule + ']')
     }

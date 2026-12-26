@@ -388,10 +388,12 @@ When decryption fails, Yomi returns an explicit `missing_decrypt_material` error
 
 Each MCP client launches its own process. By default, the first connection starts one shared local daemon and later clients connect to it over a local Unix socket (or a Windows named pipe). This avoids duplicate LINE sessions and duplicate embedding-model loads.
 
+Run the daemon through the installed `yomi` (Homebrew or `npm install -g @rikaidev/yomi`). Do not launch the daemon through `npx`: npm replaces the npx cache on updates, which deletes the files a running daemon loaded.
+
 ```bash
-npx @rikaidev/yomi daemon status
-npx @rikaidev/yomi daemon stop
-npx @rikaidev/yomi daemon start
+yomi daemon status
+yomi daemon stop
+yomi daemon start
 ```
 
 Set `YOMI_STANDALONE=1` to run one server per client.

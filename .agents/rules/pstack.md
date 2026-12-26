@@ -41,6 +41,7 @@ Yomi rules win over these texts wherever they differ.
 | [fix root causes](../reference/pstack/principle-fix-root-causes.md) | `AGENTS.md` verification | guard: review of changed owner before merge |
 | [encode lessons in structure](../reference/pstack/principle-encode-lessons-in-structure.md) | `.agents/rules/one-thing-one-owner.md` | guard:`one-owner`; guard:`bridge-entrypoint` |
 | [prove it works](../reference/pstack/principle-prove-it-works.md) | `AGENTS.md` verification | `bun run test`, `guard:one-owner` |
+| installed runtime: brew or npm -g, never a workaround | `.agents/rules/installed-runtime.md` | guard:`installed-runtime`; `scripts/guards/check-one-owner.test.mjs` |
 | [type system discipline](../reference/pstack/principle-type-system-discipline.md) | TypeScript strict build | `npm run typecheck` |
 | [model the domain](../reference/pstack/principle-model-the-domain.md) | `src/line/core/constants.ts` | guard:`media-kind-map`, guard:`message-helper` |
 | [subtract before you add](../reference/pstack/principle-subtract-before-you-add.md) | one-thing-one-owner rule | guard:`one-owner` |

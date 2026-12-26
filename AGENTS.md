@@ -14,6 +14,9 @@ routes work; it does not require a full repository read.
 - `.agents/rules/release.md` — releasing and syncing the Homebrew tap is one
   command, `npm run release -- <patch|minor|major>`; never hand-edit
   `Formula/yomi.rb`.
+- `.agents/rules/installed-runtime.md` — run, verify, and supervise Yomi only
+  from a Homebrew or npm/bun global install (`yomi`), never a checkout, npx
+  cache, or hand-edited prefix.
 
 ## Map
 
@@ -41,6 +44,10 @@ routes work; it does not require a full repository read.
 - Lint: `npm run lint` (biome; `npm run lint:fix` for safe fixes).
 - Tests: `bun test` (or the owning `*.test.ts` file).
 - Owner guard: `npm run guard:one-owner`; it must pass.
+- Runtime verification: build/test commands run on the checkout, but a
+  runtime or daemon fix is verified through the installed binary after
+  `npm run release` (or `npm install -g @rikaidev/yomi@<version>`), never a
+  workaround from the npx cache or a build directory.
 - Hooks are not optional: never use `--no-verify`. Do not create a
   `git worktree`; deliver in the primary checkout.
 - A new guard or rule must be shown failing on the real prior mistake (or a
