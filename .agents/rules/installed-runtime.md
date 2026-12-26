@@ -26,6 +26,10 @@ hand-edited prefix.
   directory or use `npm link`; the pre-commit hook already blocks those
   local-install commands.
 - Do not point a LaunchAgent/systemd unit at any of the paths above.
+- Inside this repo checkout, `node_modules/.bin/yomi` is a second, stale copy of
+  the package and shadows the installed `yomi` on PATH (Homebrew warns about
+  it). Invoke the installed binary by absolute path, for example
+  `$(brew --prefix)/bin/yomi`, or run from outside the checkout.
 
 ## How to run and verify
 
