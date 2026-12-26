@@ -197,6 +197,11 @@ async function runCell(
             '[Yomi] Enter this PIN in the LINE app on your primary phone, then approve the new device.',
           )
         },
+        onWaitingBiometric: () => {
+          console.log(
+            '[Yomi] Waiting for you to approve on your primary phone.',
+          )
+        },
       })
     }
     return runPwlessLogin(
@@ -209,6 +214,11 @@ async function runCell(
           console.log(`[Yomi] PIN: ${pin}`)
           console.log(
             '[Yomi] Enter this PIN in the LINE app on your primary phone, then approve the new device.',
+          )
+        },
+        onWaitingBiometric: () => {
+          console.log(
+            '[Yomi] Waiting for you to approve on your primary phone.',
           )
         },
       },

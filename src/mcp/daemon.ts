@@ -9,7 +9,7 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process'
-import { createHash } from 'node:crypto'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import {
   closeSync,
   existsSync,
@@ -29,6 +29,7 @@ import {
   createServer,
   type Server as HttpServer,
   type IncomingMessage,
+  type ServerResponse,
 } from 'node:http'
 import {
   createConnection,
@@ -52,6 +53,10 @@ import {
 } from '@modelcontextprotocol/server/stdio'
 import { executeBridgeCommand } from '../bridge/commands.js'
 import { isBridgeCommand } from '../bridge/contract.js'
+import {
+  type BridgeMessageFetcher,
+  createBridgeEventHub,
+} from '../bridge/events.js'
 import { LineProtocolService } from '../line/core/service.js'
 import { startCapture } from '../search/capture.js'
 import { getDefaultEmbedder } from '../search/default-embedder.js'
@@ -61,7 +66,9 @@ import { yomiDataPath } from '../util/data-dir.js'
 import { createCliLogger } from '../util/log.js'
 import { checkForUpdate, compareVersions } from '../util/update-check.js'
 import { YOMI_VERSION } from '../version.js'
+import { handleDaemonApi } from './daemon-api.js'
 import { NO_CREDENTIALS_MESSAGE } from './handlers/index.js'
+import { fetchLineMessageMedia } from './media.js'
 import { buildInstructions, createBuildServer } from './server.js'
 
 const log = createCliLogger('YomiDaemon')
@@ -95,6 +102,73 @@ function localhostGuard(
     hostHeaderValidationResponse(webReq, localhostAllowedHostnames()) ??
     originValidationResponse(webReq, localhostAllowedOrigins())
   )
+}
+
+/** Remote API access decision for one daemon HTTP request. */
+export type DaemonAuthorization = 'ok' | 'unauthorized' | 'forbidden'
+
+/**
+ * Decide whether a request may use the daemon's command surface.
+ *
+ * Loopback callers keep the local trust boundary (plus the Host/Origin
+ * guard). Any non-loopback caller must present the daemon's bearer token;
+ * a daemon without a configured token refuses remote callers outright so a
+ * LAN bind can never expose the LINE session by accident.
+ */
+export function authorizeDaemonRequest(input: {
+  remoteAddress: string | undefined
+  authorization: string | undefined
+  token: string | undefined
+}): DaemonAuthorization {
+  if (isLoopbackAddress(input.remoteAddress)) return 'ok'
+  const expected = input.token ?? ''
+  if (!expected) return 'forbidden'
+  const header = input.authorization ?? ''
+  const match = /^Bearer\s+(.+)$/i.exec(header.trim())
+  if (!match) return 'unauthorized'
+  const presented = Buffer.from(match[1])
+  const wanted = Buffer.from(expected)
+  // Hash both sides first so timingSafeEqual sees equal lengths even when the
+  // caller sends a token of a different size.
+  const presentedHash = createHash('sha256').update(presented).digest()
+  const wantedHash = createHash('sha256').update(wanted).digest()
+  return timingSafeEqual(presentedHash, wantedHash) ? 'ok' : 'unauthorized'
+}
+
+/** Whether a socket address is one of the loopback forms (v4, v6, mapped v4). */
+export function isLoopbackAddress(remoteAddress: string | undefined): boolean {
+  const remote = remoteAddress ?? ''
+  return (
+    remote === '127.0.0.1' ||
+    remote === '::1' ||
+    remote === '::ffff:127.0.0.1' ||
+    remote.startsWith('127.')
+  )
+}
+
+/** A wildcard bind address is probed through loopback. */
+function daemonProbeHost(host: string | undefined): string {
+  if (!host || host === '0.0.0.0' || host === '::' || host === '[::]') {
+    return DEFAULT_DAEMON_HOST
+  }
+  return host
+}
+
+function sendJson(res: ServerResponse, status: number, value: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json' })
+  res.end(JSON.stringify(value))
+}
+
+async function readBody(req: IncomingMessage, limit: number): Promise<string> {
+  let size = 0
+  const chunks: Buffer[] = []
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    size += buf.length
+    if (size > limit) throw new Error('request body too large')
+    chunks.push(buf)
+  }
+  return Buffer.concat(chunks).toString('utf8')
 }
 
 export const DEFAULT_DAEMON_PORT = 3333
@@ -300,9 +374,12 @@ export async function isDaemonHealthy(info: DaemonInfo): Promise<boolean> {
   try {
     const controller = new AbortController()
     const timer = setTimeout(() => controller.abort(), 3000)
-    const res = await fetch(`http://${info.host}:${info.port}/health`, {
-      signal: controller.signal,
-    })
+    const res = await fetch(
+      `http://${daemonProbeHost(info.host)}:${info.port}/health`,
+      {
+        signal: controller.signal,
+      },
+    )
     clearTimeout(timer)
     if (!res.ok) {
       return false
@@ -513,7 +590,12 @@ export function computeDistBuildId(
 export interface StartDaemonOptions {
   port?: number
   host?: string
+  /** Bearer token required for non-loopback API/bridge callers (default `YOMI_DAEMON_TOKEN`). */
+  token?: string
   service?: LineProtocolService
+  /** Injectable media/message fetchers for route tests. */
+  mediaFetcher?: typeof fetchLineMessageMedia
+  messageFetcher?: BridgeMessageFetcher
   quiet?: boolean
   /**
    * Run the event-loop stall watchdog (default true). Tests spawn the real
@@ -704,7 +786,10 @@ async function startDaemonServerLocked(
   options: StartDaemonOptions,
   lock: DaemonLock,
 ): Promise<{ server: HttpServer; port: number; info: DaemonInfo }> {
-  const host = options.host ?? DEFAULT_DAEMON_HOST
+  const host =
+    options.host ?? (process.env.YOMI_DAEMON_HOST || DEFAULT_DAEMON_HOST)
+  const token = options.token ?? process.env.YOMI_DAEMON_TOKEN ?? ''
+  const mediaFetcher = options.mediaFetcher ?? fetchLineMessageMedia
   const requestedPort =
     options.port ??
     (process.env.YOMI_PORT
@@ -715,6 +800,11 @@ async function startDaemonServerLocked(
   service.on('error', (error: any) =>
     log.warn('service.error', { error: error?.message ?? String(error) }),
   )
+  const eventHub = createBridgeEventHub(
+    service,
+    options.messageFetcher ? { fetchMessages: options.messageFetcher } : {},
+  )
+  const sseResponses = new Set<ServerResponse>()
 
   const resumed = await service.resumeSession()
   if (!resumed) {
@@ -750,86 +840,100 @@ async function startDaemonServerLocked(
       }),
   })
 
-  const server = createServer(async (req, res) => {
-    // Health and status endpoint
-    if (req.url === '/health' || req.url === '/status') {
-      res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(
-        JSON.stringify({
-          ok: true,
-          version: YOMI_VERSION,
-          pid: process.pid,
-          uptime: process.uptime(),
-          session: service.profile ? { mid: service.profile.mid } : null,
-          loginRequired: service.loginRequired ?? false,
-          socketPath: daemonSocketPath(),
-          bridge: true,
-        }),
-      )
-      return
-    }
+  const startCaptureIfNeeded = (): void => {
+    if (process.env.YOMI_NO_CAPTURE === '1' || service.captureOwner) return
+    const embedder =
+      process.env.YOMI_EMBEDDINGS === '0' ? undefined : getDefaultEmbedder()
+    startCapture(service, embedder).catch((error: any) => {
+      log.error('capture.start_failed', {
+        error: error?.message ?? String(error),
+      })
+    })
+  }
 
-    // Desktop bridge: execute one allowlisted command against the daemon's
-    // single LINE session. Loopback only; the MCP endpoint on the same socket
-    // already grants this local trust boundary.
-    if (req.url === '/bridge') {
-      const remote = req.socket.remoteAddress || ''
-      if (
-        remote !== '127.0.0.1' &&
-        remote !== '::1' &&
-        remote !== '::ffff:127.0.0.1'
-      ) {
-        res.writeHead(403, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ error: 'loopback only' }))
-        return
+  const server = createServer(async (req, res) => {
+    const remoteAddress = req.socket.remoteAddress
+    const loopback = isLoopbackAddress(remoteAddress)
+    const authorization = authorizeDaemonRequest({
+      remoteAddress,
+      authorization: req.headers.authorization,
+      token,
+    })
+    const rejectAuthorization = (): boolean => {
+      if (authorization === 'ok') return false
+      if (authorization === 'unauthorized') {
+        sendJson(res, 401, { error: 'unauthorized' })
+      } else {
+        sendJson(res, 403, {
+          error: 'remote access requires YOMI_DAEMON_TOKEN',
+        })
       }
-      const rejectedBridge = localhostGuard(
+      return true
+    }
+    // DNS-rebinding guard shared by every browser-reachable loopback route.
+    const rejectLocalhostGuard = async (): Promise<boolean> => {
+      if (!loopback) return false
+      const rejected = localhostGuard(
         req.method,
         `http://${req.headers.host || `${host}:${requestedPort}`}${req.url || '/'}`,
         nodeRequestHeaders(req),
       )
-      if (rejectedBridge) {
-        res.writeHead(
-          rejectedBridge.status,
-          Object.fromEntries(rejectedBridge.headers.entries()),
-        )
-        res.end(await rejectedBridge.text())
-        return
-      }
+      if (!rejected) return false
+      res.writeHead(
+        rejected.status,
+        Object.fromEntries(rejected.headers.entries()),
+      )
+      res.end(await rejected.text())
+      return true
+    }
+    const requestUrl = new URL(req.url || '/', 'http://localhost')
+    const pathname = requestUrl.pathname
+
+    // Health and status endpoint (loopback open; remote needs the token).
+    if (pathname === '/health' || pathname === '/status') {
+      if (!loopback && rejectAuthorization()) return
+      sendJson(res, 200, {
+        ok: true,
+        version: YOMI_VERSION,
+        pid: process.pid,
+        uptime: process.uptime(),
+        session: service.profile ? { mid: service.profile.mid } : null,
+        loginRequired: service.loginRequired ?? false,
+        socketPath: daemonSocketPath(),
+        bridge: true,
+        commands: true,
+        events: true,
+      })
+      return
+    }
+
+    // Desktop bridge shim: execute one allowlisted command against the
+    // daemon's single LINE session.
+    if (pathname === '/bridge') {
+      if (rejectAuthorization()) return
+      if (await rejectLocalhostGuard()) return
       if (req.method !== 'POST') {
-        res.writeHead(405, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ error: 'POST only' }))
+        sendJson(res, 405, { error: 'POST only' })
         return
       }
       let raw = ''
       try {
-        let size = 0
-        const chunks: Buffer[] = []
-        for await (const chunk of req) {
-          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-          size += buf.length
-          if (size > 1024 * 1024) throw new Error('bridge body too large')
-          chunks.push(buf)
-        }
-        raw = Buffer.concat(chunks).toString('utf8')
+        raw = await readBody(req, 1024 * 1024)
       } catch (error: any) {
-        res.writeHead(413, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ error: error?.message ?? String(error) }))
+        sendJson(res, 413, { error: error?.message ?? String(error) })
         return
       }
       let payload: any
       try {
         payload = JSON.parse(raw || '{}')
       } catch {
-        res.writeHead(400, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ error: 'invalid JSON body' }))
+        sendJson(res, 400, { error: 'invalid JSON body' })
         return
       }
       const command =
         typeof payload?.command === 'string' ? payload.command : ''
       if (!isBridgeCommand(command)) {
-        res.writeHead(400, { 'content-type': 'application/json' })
-        res.end(JSON.stringify({ error: 'command not allowed' }))
+        sendJson(res, 400, { error: 'command not allowed' })
         return
       }
       const args = Array.isArray(payload?.args)
@@ -848,8 +952,28 @@ async function startDaemonServerLocked(
         elapsed_ms: Date.now() - startedAt,
         exit_code: result.exitCode,
       })
-      res.writeHead(200, { 'content-type': 'application/json' })
-      res.end(JSON.stringify(result))
+      sendJson(res, 200, result)
+      return
+    }
+
+    // Desktop command API: commands, raw media, SSE events, session, login.
+    if (pathname.startsWith('/api/v1/')) {
+      if (rejectAuthorization()) return
+      if (await rejectLocalhostGuard()) return
+      await handleDaemonApi(req, res, requestUrl, {
+        service,
+        eventHub,
+        mediaFetcher,
+        sseResponses,
+        onSessionEstablished: startCaptureIfNeeded,
+      })
+      return
+    }
+
+    // The MCP endpoint stays loopback-only; remote cores serve the desktop
+    // API above, never the unauthenticated protocol surface.
+    if (!loopback) {
+      sendJson(res, 403, { error: 'loopback only' })
       return
     }
 
@@ -994,6 +1118,13 @@ async function startDaemonServerLocked(
       rmSync(socketPath)
     } catch {}
     releaseDaemonLock(lock)
+    eventHub.stop()
+    for (const sse of sseResponses) {
+      try {
+        sse.end()
+      } catch {}
+    }
+    sseResponses.clear()
     for (const socket of activeSockets) {
       try {
         socket.destroy()

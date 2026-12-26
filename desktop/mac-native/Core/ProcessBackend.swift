@@ -44,7 +44,7 @@ struct ProcessBackend: YomiBackend {
         }
     }
 
-    func stream(_ command: String, _ args: [String]) throws -> any YomiStreamingCommand {
+    func stream(_ command: String, _ args: [String], options: YomiCommandOptions) throws -> any YomiStreamingCommand {
         let runtime = try Self.runtime()
         let process = DesktopBridgeRunner.makeProcess(nodePath: runtime.nodePath, paths: runtime.paths)
         process.arguments = [runtime.paths.runMjs, command] + args
@@ -52,7 +52,7 @@ struct ProcessBackend: YomiBackend {
         var environment = DesktopBridgeRunner.environment()
         environment["PATH"] = "\(home)/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:" + (environment["PATH"] ?? "")
         process.environment = environment
-        return try ProcessStreamingCommand(process: process)
+        return try ProcessStreamingCommand(process: process, input: options.input)
     }
 
     private static func runtime() throws -> (nodePath: String, paths: (projectDir: String, runMjs: String)) {
@@ -160,8 +160,9 @@ enum DesktopBridgeRunner {
 private final class ProcessStreamingCommand: YomiStreamingCommand, @unchecked Sendable {
     let output: AsyncStream<Data>
     private let process: Process
+    private let inputPipe: Pipe?
 
-    init(process: Process) throws {
+    init(process: Process, input: Data?) throws {
         self.process = process
         var captured: AsyncStream<Data>.Continuation?
         output = AsyncStream { captured = $0 }
@@ -170,6 +171,13 @@ private final class ProcessStreamingCommand: YomiStreamingCommand, @unchecked Se
         let pipe = Pipe()
         process.standardOutput = pipe
         process.standardError = pipe
+        if input != nil {
+            let stdin = Pipe()
+            process.standardInput = stdin
+            self.inputPipe = stdin
+        } else {
+            self.inputPipe = nil
+        }
         pipe.fileHandleForReading.readabilityHandler = { handle in
             let data = handle.availableData
             if data.isEmpty {
@@ -185,6 +193,10 @@ private final class ProcessStreamingCommand: YomiStreamingCommand, @unchecked Se
             pipe.fileHandleForReading.readabilityHandler = nil
             continuation.finish()
             throw YomiBackendError.launchFailed(error.localizedDescription)
+        }
+        if let inputPipe, let input {
+            inputPipe.fileHandleForWriting.write(input)
+            try? inputPipe.fileHandleForWriting.close()
         }
     }
 

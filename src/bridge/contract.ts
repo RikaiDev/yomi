@@ -57,3 +57,29 @@ export function isBridgeCommand(command: string): boolean {
 export function bridgeCommandReadsStdin(command: string): boolean {
   return command === 'attention-classify'
 }
+
+/**
+ * Parse the environment side-channel both the CLI bridge and the daemon
+ * command API accept. One parser, so a caller sending YOMI_MENTIONS_JSON over
+ * /bridge, /api/v1/commands or a spawned process yields identical options.
+ */
+export function bridgeOptionsFromEnvironment(
+  environment: Record<string, string | undefined>,
+): BridgeOptions {
+  const options: BridgeOptions = {}
+  const mentions = environment.YOMI_MENTIONS_JSON
+  if (mentions) {
+    try {
+      const parsed = JSON.parse(mentions)
+      if (Array.isArray(parsed)) {
+        options.mentions = parsed.filter(
+          (item: any): item is { mid: string; name: string } =>
+            typeof item?.mid === 'string' && typeof item?.name === 'string',
+        )
+      }
+    } catch {
+      options.mentions = []
+    }
+  }
+  return options
+}

@@ -366,6 +366,17 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private var semanticRefreshCallbacks: [DesktopRefreshCallback] = []
     private var chatRefreshInFlight = false
     private var i18nObservation: AnyCancellable?
+    private var backendChangeObserver: AnyCancellable?
+    /// Connection choice mirrored from YomiConnectionSettings for the UI.
+    @Published var connectionMode: YomiConnectionMode = .local
+    @Published var connectionServerURL: String = ""
+    @Published var connectionServerToken: String = ""
+    @Published var connectionFeedback: String? = nil
+    var backendEventTask: Task<Void, Never>?
+    var backendEventsActive = false
+    var sessionStatusInFlight = false
+    var eventRefreshScheduled = false
+    var pendingEventChatIds = Set<String>()
     var agentBackend: AgentBackend?
     private var messageLoadGeneration: UInt64 = 0
     var messageCache: [String: [LineChatMessage]] = [:]
@@ -384,17 +395,29 @@ final class AppState: ObservableObject, @unchecked Sendable {
         self.i18nObservation = I18n.shared.objectWillChange.sink { [weak self] _ in
             self?.objectWillChange.send()
         }
+        let connection = YomiConnectionSettings.load()
+        self.connectionMode = connection.mode
+        self.connectionServerURL = connection.serverURL
+        self.connectionServerToken = YomiRemoteTokenStore.load() ?? ""
+        self.backendChangeObserver = NotificationCenter.default.publisher(for: .yomiBackendDidChange)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] note in
+                let modeChanged = (note.userInfo?["modeChanged"] as? Bool) ?? false
+                self?.reloadBackend(modeChanged: modeChanged)
+            }
         loadCachedChatSnapshot()
         checkInstalledAiApps()
         refreshState()
-        if CredentialManager.loadCredentials()?.lineAuthToken?.isEmpty == false {
+        if YomiBackendProvider.shared.hasConfiguredSession {
             refreshInbox(.startup)
         }
+        subscribeBackendEvents()
         pollTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
             self?.refreshState()
         }
         chatPollTimer = Timer.scheduledTimer(withTimeInterval: 30.0, repeats: true) { [weak self] _ in
             guard let self = self, self.isConnected else { return }
+            if self.backendEventsActive { return }
             self.refreshInbox(.periodic)
         }
         startAmbientObserver()
@@ -497,6 +520,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
     }
 
     func refreshState() {
+        let currentBackend = self.backend
+        if currentBackend.usesRemoteSession {
+            refreshRemoteSession(using: currentBackend)
+            return
+        }
         if let creds = CredentialManager.loadCredentials(),
             let token = creds.lineAuthToken, !token.isEmpty
         {
@@ -723,7 +751,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         for callback in callbacks { callback.call(succeeded) }
     }
 
-    func loadChatMessages(chatId: String, showLoading: Bool = true, markReadOnSuccess: Bool = false) {
+    func loadChatMessages(chatId: String, showLoading: Bool = true, markReadOnSuccess: Bool = false, force: Bool = false) {
         guard !chatId.isEmpty else { return }
         let shouldMarkRead = markReadOnSuccess || visibleConversationId == chatId
         let isSwitchingChat = self.selectedChatId != chatId
@@ -757,6 +785,7 @@ final class AppState: ObservableObject, @unchecked Sendable {
         self.messageLoadError = nil
 
         if messageRefreshInFlight.contains(chatId) { return }
+        if force { messageLastRefresh[chatId] = nil }
         if !cached.isEmpty, cachedIsCurrent,
             let refreshedAt = messageLastRefresh[chatId],
             Date().timeIntervalSince(refreshedAt) < 15

@@ -26,6 +26,9 @@ class LoginViewModel: ObservableObject {
     @Published var selectedRegion: String = "TW"
     @Published var phoneNumber: String = ""
     @Published var errorMessage: String = ""
+    @Published var connectionMode: YomiConnectionMode = .local
+    @Published var serverURL: String = ""
+    @Published var serverToken: String = ""
 
     let regions: [RegionOption] = [
         RegionOption(id: "TW", code: "TW", prefix: "+886", labelKey: "login_region_tw", shortName: "TW +886"),
@@ -40,6 +43,18 @@ class LoginViewModel: ObservableObject {
     private var countdownTimer: Timer?
     private var remainingPinSeconds = 0
     var onLoginSuccess: (() -> Void)?
+
+    init() {
+        loadConnectionChoice()
+    }
+
+    /// Mirror the saved connection choice into the login form.
+    func loadConnectionChoice() {
+        let settings = YomiConnectionSettings.load()
+        connectionMode = settings.mode
+        serverURL = settings.serverURL
+        if serverToken.isEmpty { serverToken = YomiRemoteTokenStore.load() ?? "" }
+    }
 
     func startLogin() {
         var rawPhone = phoneNumber.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -57,6 +72,26 @@ class LoginViewModel: ObservableObject {
             }
         }
 
+        if connectionMode == .remote {
+            let trimmedURL = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard YomiConnectionSettings.normalizedURL(trimmedURL) != nil else {
+                let message = I18n.shared.t("connection_invalid_url")
+                self.errorMessage = message
+                self.step = .failure(error: message)
+                return
+            }
+            let trimmedToken = serverToken.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmedToken.isEmpty else {
+                let message = I18n.shared.t("connection_token_required")
+                self.errorMessage = message
+                self.step = .failure(error: message)
+                return
+            }
+            YomiBackendProvider.shared.configure(mode: .remote, serverURL: trimmedURL, token: trimmedToken)
+        } else {
+            YomiBackendProvider.shared.configure(mode: .local, serverURL: "", token: nil)
+        }
+
         withAnimation(.easeInOut(duration: 0.25)) {
             step = .requestingPin
             errorMessage = ""
@@ -64,7 +99,11 @@ class LoginViewModel: ObservableObject {
 
         let command: any YomiStreamingCommand
         do {
-            command = try AppState.backend.stream("login", ["--phone", rawPhone, "--region", selectedRegion])
+            // The CLI takes positional identity/method and reads the phone on
+            // stdin; the daemon backend turns the same arguments into its
+            // streamed /api/v1/login request.
+            command = try AppState.backend.stream(
+                "login", ["secondary", "phone"], input: Data("\(rawPhone)\n".utf8))
         } catch YomiBackendError.unavailable {
             self.step = .failure(error: I18n.shared.t("login_runtime_missing"))
             return
@@ -394,6 +433,9 @@ struct EnterprisePhoneInputView: View {
                 .padding(.leading, 2)
             }
             .padding(.top, 2)
+
+            LoginBackendPickerView(viewModel: viewModel)
+                .frame(maxWidth: 330)
 
             Button(action: {
                 viewModel.startLogin()

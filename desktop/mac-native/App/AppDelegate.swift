@@ -295,7 +295,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             self.state.refreshInbox(.startup)
         }
 
-        if CredentialManager.loadCredentials()?.lineAuthToken?.isEmpty == false {
+        if YomiBackendProvider.shared.hasConfiguredSession {
             openMainWindow()
             DispatchQueue.main.async { [weak self] in
                 self?.state.refreshInbox(.startup)
@@ -487,7 +487,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func showLoginPage() {
         hidePanel()
         loginWindow?.orderOut(nil)
-        loginViewModel.step = .inputPhone
+        switch loginViewModel.step {
+        case .requestingPin, .enterPin, .waitingApproval:
+            break
+        default:
+            loginViewModel.step = .inputPhone
+        }
+        loginViewModel.loadConnectionChoice()
         let window = ensureMainWindow()
         enforceMainWindowMinimum(window)
         window.contentViewController = NSHostingController(
@@ -516,7 +522,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func openMainWindow() {
         hidePanel()
-        if CredentialManager.loadCredentials()?.lineAuthToken?.isEmpty == false {
+        if YomiBackendProvider.shared.hasConfiguredSession {
             showInboxPage()
         } else {
             showLoginPage()

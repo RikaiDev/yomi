@@ -18,6 +18,20 @@ interface LightDaemon {
   host?: string
 }
 
+/** A wildcard bind address is reachable locally through loopback. */
+function localDaemonHost(host: string | undefined): string {
+  if (!host || host === '0.0.0.0' || host === '::' || host === '[::]') {
+    return '127.0.0.1'
+  }
+  return host
+}
+
+/** Bearer header for a daemon started with YOMI_DAEMON_TOKEN. */
+function daemonAuthHeaders(): Record<string, string> {
+  const token = process.env.YOMI_DAEMON_TOKEN
+  return token ? { authorization: `Bearer ${token}` } : {}
+}
+
 function readLightDaemon(): LightDaemon | null {
   try {
     const info = JSON.parse(
@@ -39,7 +53,7 @@ async function bridgeCapable(daemon: LightDaemon): Promise<boolean> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 1000)
   try {
-    const host = daemon.host || '127.0.0.1'
+    const host = localDaemonHost(daemon.host)
     const res = await fetch(`http://${host}:${daemon.port}/health`, {
       signal: controller.signal,
     })
@@ -70,10 +84,10 @@ export async function callDaemonBridge(
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), 60000)
   try {
-    const host = daemon.host || '127.0.0.1'
+    const host = localDaemonHost(daemon.host)
     const res = await fetch(`http://${host}:${daemon.port}/bridge`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...daemonAuthHeaders() },
       body: JSON.stringify({ command, args, options }),
       signal: controller.signal,
     })

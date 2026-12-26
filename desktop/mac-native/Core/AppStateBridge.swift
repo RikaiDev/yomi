@@ -20,7 +20,7 @@ extension AppState {
         // Only a server-confirmed revocation/expiry may erase persisted
         // credentials. A missing bridge response or transient startup failure
         // must lead to the login page without destroying a recoverable token.
-        if reason == "revoked" || reason == "expired" {
+        if reason == "revoked" || reason == "expired", YomiBackendProvider.shared.isLocalMode {
             CredentialManager.clearCredentials()
         }
         chats = []

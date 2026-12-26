@@ -62,20 +62,14 @@ const cmd = args[0] ?? 'serve';
 // Bridgeable desktop/CLI commands share one implementation. Prefer the
 // running daemon's single LINE session; fall back to the same executor in a
 // local process only when no bridge-capable daemon is available.
-const { isBridgeCommand, bridgeCommandReadsStdin } = await load('bridge/contract');
+const { isBridgeCommand, bridgeCommandReadsStdin, bridgeOptionsFromEnvironment } =
+  await load('bridge/contract');
 if (isBridgeCommand(cmd)) {
-  const bridgeOptions = {};
+  const bridgeOptions = { ...bridgeOptionsFromEnvironment(process.env) };
   if (bridgeCommandReadsStdin(cmd)) {
     let input = '';
     for await (const chunk of process.stdin) input += chunk;
     bridgeOptions.stdin = input;
-  }
-  if (cmd === 'send-message') {
-    try {
-      bridgeOptions.mentions = JSON.parse(process.env.YOMI_MENTIONS_JSON || '[]');
-    } catch {
-      bridgeOptions.mentions = [];
-    }
   }
   const { callDaemonBridge } = await load('bridge/client');
   let result = await callDaemonBridge(cmd, args.slice(1), bridgeOptions);
@@ -352,7 +346,7 @@ Examples:
   npx @rikaidev/yomi daemon status    # check daemon status
   npx @rikaidev/yomi daemon stop      # stop background daemon
   npx @rikaidev/yomi login            # interactive login
-  npx @rikaidev/yomi login --phone +886912345678 --region TW`);
+  yomi login secondary phone          # phone login in the secondary device slot`);
     break;
   case 'version':
   case '--version':

@@ -417,6 +417,24 @@ The daemon also caps its own stderr log at 5 MiB while it runs (keeping one
 previous generation as `daemon.log.1`), so a supervisor that opens
 `daemon.log` through `StandardErrorPath` does not let it grow without bound.
 
+### Desktop core API and remote server
+
+The macOS desktop app uses a local daemon through its command API
+(`/api/v1/commands/<name>`, `/api/v1/media`, `/api/v1/session`,
+`/api/v1/login`, and `/api/v1/events` for server-sent events) and falls back
+to the bundled CLI when no daemon is available. The same API can serve a
+desktop on another machine:
+
+```bash
+YOMI_DAEMON_HOST=0.0.0.0 YOMI_DAEMON_TOKEN="$(openssl rand -hex 32)" \
+  yomi daemon start --foreground
+```
+
+Non-loopback callers must present the bearer token; loopback keeps the local
+trust boundary and the Host/Origin guard. `/mcp` stays loopback-only. The
+desktop stores the token in the macOS Keychain and selects "Yomi server" on
+the login screen or under Settings → Core connection.
+
 ---
 ## Development
 

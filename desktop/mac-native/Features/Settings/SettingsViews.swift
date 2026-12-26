@@ -21,6 +21,7 @@ struct SettingsDetailView: View {
                     VStack(alignment: .leading, spacing: 22) {
                         Color.clear.frame(height: 1).id("settings-top")
                         accountSection
+                        connectionSection
                         appearanceSection
                         syncSection
                         aiSection
@@ -64,6 +65,41 @@ struct SettingsDetailView: View {
             }
             .padding(.horizontal, 16)
             .frame(minHeight: 70)
+        }
+    }
+
+    private var connectionSection: some View {
+        settingsSection(
+            state.i18n.t("settings_connection"),
+            footer: state.connectionFeedback ?? state.i18n.t("settings_connection_desc")
+        ) {
+            settingsRow(state.i18n.t("settings_connection_mode"), icon: "server.rack") {
+                Picker("", selection: $state.connectionMode) {
+                    Text(state.i18n.t("login_backend_local")).tag(YomiConnectionMode.local)
+                    Text(state.i18n.t("login_backend_remote")).tag(YomiConnectionMode.remote)
+                }.labelsHidden().yomiMenuPicker().frame(width: 150, alignment: .trailing)
+            }
+            if state.connectionMode == .remote {
+                rowDivider
+                settingsRow(state.i18n.t("settings_connection_server"), icon: "link") {
+                    TextField(state.i18n.t("settings_connection_server_placeholder"), text: $state.connectionServerURL)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 12, design: .monospaced))
+                }
+                rowDivider
+                settingsRow(state.i18n.t("settings_connection_token"), icon: "key") {
+                    SecureField(state.i18n.t("settings_connection_token_placeholder"), text: $state.connectionServerToken)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 12, design: .monospaced))
+                }
+            }
+            rowDivider
+            settingsRow(state.i18n.t("settings_connection_apply"), icon: "checkmark.circle") {
+                Button(state.i18n.t("settings_connection_apply_button")) {
+                    state.applyConnectionSettings()
+                }
+                .buttonStyle(.yomiSecondary)
+            }
         }
     }
 

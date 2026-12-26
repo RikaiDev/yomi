@@ -114,7 +114,10 @@ export async function catchUp(
  * @param myMid - Authenticated user's MID, or null.
  * @returns Chat MID, or null when it cannot be resolved.
  */
-function resolveChatId(message: any, myMid: string | null): string | null {
+export function resolveChatId(
+  message: any,
+  myMid: string | null,
+): string | null {
   if (!message) {
     return null
   }

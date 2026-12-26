@@ -28,7 +28,10 @@ the same outcome. Before adding one, state why the first owner cannot be fixed.
 | Contact/name resolution | `src/line/core/names.ts`: `resolveContacts`, `resolveConversationNames`, `resolveSenderNames`, `contactSummary` | direct `client.getContacts` calls outside it |
 | Data directory | `src/util/data-dir.ts`: `yomiDataPath` | reimplement `YOMI_DATA_DIR` / `Application Support/yomi` |
 | LINE content-type labels | `src/line/core/constants.ts`: `CONTENT_TYPE_LABELS` | duplicate the enum-to-label map |
-| Desktop/bridge command execution | `src/bridge/commands.ts`, routed by `src/bridge/contract.ts` and daemon `/bridge` | a second switch/implementation in `run.mjs` or a second LINE session per action |
+| Desktop/bridge command execution | `src/bridge/commands.ts`, routed by `src/bridge/contract.ts` and daemon `/api/v1/commands` + `/bridge` | a second switch/implementation in `run.mjs` or a second LINE session per action |
+| Desktop core HTTP API (commands/media/events/session/login) | `src/mcp/daemon-api.ts`, authenticated by `src/mcp/daemon.ts` `authorizeDaemonRequest` | a second HTTP endpoint or auth check for the desktop client |
+| Session events for desktop clients | `src/bridge/events.ts` (`createBridgeEventHub`), served as SSE by `daemon-api.ts` | another listener/event emitter over the LINE client |
+| Desktop backend selection + connection settings | `desktop/mac-native/Core/YomiConnection.swift`: `YomiBackendProvider`, `YomiConnectionSettings`, `YomiRemoteTokenStore` | constructing backends or reading connection settings in views/AppState |
 | Release + Homebrew tap formula sync | `scripts/release.mjs`: `npm run release -- <patch\|minor\|major>` | hand-editing `Formula/yomi.rb` or deriving the npm tarball sha256 in another script |
 
 Cached faces must declare their source and lifetime: the message-box snapshot

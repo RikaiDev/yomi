@@ -25,10 +25,15 @@ routes work; it does not require a full repository read.
   `message-content.ts` (presentation), `mention.ts` (mentions),
   `names.ts` (contacts/names), `session-state/` (revision persistence).
 - MCP handlers and daemon: `src/mcp/` — `server.ts`, `daemon.ts`
-  (HTTP + Unix socket + `/bridge`), `handlers/`.
+  (HTTP + Unix socket + `/bridge` + auth), `daemon-api.ts` (desktop core API:
+  `/api/v1/commands`, media, events, session, login), `handlers/`.
 - Desktop/CLI bridge: `src/bridge/` — `contract.ts` (allowlist),
-  `commands.ts` (single implementation), `client.ts` (lightweight proxy).
-  `run.mjs` only delegates bridgeable commands; it never reimplements them.
+  `commands.ts` (single implementation), `client.ts` (lightweight proxy),
+  `events.ts` (session event hub). `run.mjs` only delegates bridgeable
+  commands; it never reimplements them.
+- Desktop backend: `desktop/mac-native/Core/YomiBackend.swift` (protocol),
+  `ProcessBackend.swift` (local CLI), `YomiDaemonBackend.swift` (daemon HTTP
+  + SSE), `YomiConnection.swift` (`YomiBackendProvider` selects local/remote).
 - Capture/index: `src/search/` — `capture.ts` owns polling, `capture-lock.ts`
   owns single-writer locking, `store.ts` owns SQLite.
 - Attention/ambient: `src/attention/`, `src/ambient/`.

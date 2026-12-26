@@ -4,12 +4,13 @@ import Foundation
 /// command and its argv (exactly what follows `run.mjs <command>`) and get the
 /// command's JSON bytes back; they never see how the command is executed.
 ///
-/// `ProcessBackend` spawns the bundled `node run.mjs` per command (the default,
-/// and the only backend today). A daemon backend can implement the same
-/// protocol over HTTP: `POST /api/v1/commands/<name>` with `{"args": [...]}`,
+/// `ProcessBackend` spawns the bundled `node run.mjs` per command (the fallback
+/// when no daemon speaks the command API). `DaemonBackend` talks to a local or
+/// remote daemon: `POST /api/v1/commands/<name>` with `{"args": [...]}` or
 /// `multipart/form-data` when `files` is not empty (each literal `@file` in
-/// `args` stands for the next uploaded file), raw bytes for media, and
-/// server-sent events for `events`.
+/// `args` stands for the next uploaded file), raw bytes from `/api/v1/media`,
+/// session state from `/api/v1/session`, login from `/api/v1/login`, and
+/// server-sent events from `/api/v1/events`.
 protocol YomiBackend: Sendable {
     /// Runs one command to completion and returns what it printed (the CLI's
     /// stdout, or an HTTP response body). Throws `YomiBackendError`;
@@ -24,11 +25,28 @@ protocol YomiBackend: Sendable {
     /// Starts a long-lived command whose output the app reads as it arrives
     /// (login prints its PIN and progress while it waits for approval).
     /// Throws synchronously when the command cannot be started at all.
-    func stream(_ command: String, _ args: [String]) throws -> any YomiStreamingCommand
+    func stream(_ command: String, _ args: [String], options: YomiCommandOptions) throws -> any YomiStreamingCommand
 
     /// Server-side events (new messages, read receipts, session changes).
     /// A backend without a live connection returns a stream that finishes at once.
     var events: AsyncStream<YomiBackendEvent> { get }
+
+    /// Whether `sessionStatus()` is authoritative (a daemon or remote core)
+    /// rather than the local credential file.
+    var usesRemoteSession: Bool { get }
+
+    /// Current session as the core sees it; nil when the core is unreachable.
+    func sessionStatus() async -> YomiSessionStatus?
+}
+
+/// Session snapshot served by a daemon core (/api/v1/session).
+struct YomiSessionStatus: Sendable, Equatable {
+    let connected: Bool
+    let mid: String?
+    let displayName: String?
+    let pictureUrl: String?
+    let statusMessage: String?
+    let reason: String?
 }
 
 /// Per-command extras. Every field has a neutral default, so most call sites
@@ -95,6 +113,18 @@ extension YomiBackendError: LocalizedError {
 }
 
 extension YomiBackend {
+    func stream(
+        _ command: String,
+        _ args: [String] = [],
+        input: Data? = nil
+    ) throws -> any YomiStreamingCommand {
+        try stream(command, args, options: YomiCommandOptions(input: input))
+    }
+
+    var usesRemoteSession: Bool { false }
+
+    func sessionStatus() async -> YomiSessionStatus? { nil }
+
     func run(
         _ command: String,
         _ args: [String] = [],
@@ -120,8 +150,10 @@ extension YomiBackend {
 }
 
 extension AppState {
-    /// The single place that decides how the desktop reaches the Yomi core.
-    static let backend: any YomiBackend = ProcessBackend()
+    /// The single place that decides how the desktop reaches the Yomi core:
+    /// the local daemon when it speaks the command API, otherwise the bundled
+    /// per-command process; a configured remote core replaces both.
+    static var backend: any YomiBackend { YomiBackendProvider.shared.current }
 
     var backend: any YomiBackend { Self.backend }
 }
