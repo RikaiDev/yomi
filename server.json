@@ -1,0 +1,32 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.rikaidev/yomi",
+  "title": "Yomi — Personal LINE MCP Server",
+  "description": "Open-source personal LINE MCP server: read, reply, search, and send encrypted media locally.",
+  "version": "0.7.32",
+  "websiteUrl": "https://rikaidev.github.io/yomi/",
+  "repository": {
+    "url": "https://github.com/RikaiDev/yomi",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://rikaidev.github.io/logos/yomi.svg",
+      "mimeType": "image/svg+xml",
+      "sizes": [
+        "any"
+      ]
+    }
+  ],
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "@rikaidev/yomi",
+      "version": "0.7.32",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}

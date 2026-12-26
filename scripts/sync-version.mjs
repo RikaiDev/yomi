@@ -9,6 +9,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const versionFile = new URL('../src/version.ts', import.meta.url);
+const serverFile = new URL('../server.json', import.meta.url);
 const infoPlistFile = new URL('../desktop/mac-native/Info.plist', import.meta.url);
 const cargoFile = new URL('../desktop/Cargo.toml', import.meta.url);
 const src = readFileSync(versionFile, 'utf8');
@@ -49,4 +50,15 @@ if (nextCargo === cargo && !cargo.includes(`version = "${pkg.version}"`)) {
 }
 writeFileSync(cargoFile, nextCargo);
 
-console.log(`sync-version: core and desktop versions -> ${pkg.version}`);
+const serverJson = JSON.parse(readFileSync(serverFile, 'utf8'));
+if (serverJson.name !== pkg.mcpName) {
+  console.error('sync-version: server.json name must match package.json mcpName');
+  process.exit(1);
+}
+serverJson.version = pkg.version;
+for (const entry of serverJson.packages || []) {
+  if (entry.identifier === pkg.name) entry.version = pkg.version;
+}
+writeFileSync(serverFile, JSON.stringify(serverJson, null, 2) + '\n');
+
+console.log(`sync-version: core, desktop, and MCP Registry versions -> ${pkg.version}`);

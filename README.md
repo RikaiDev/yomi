@@ -14,9 +14,13 @@
 
 Yomi signs in as an extra device on your personal LINE account. It connects to LINE directly, decrypts Letter-Sealing (E2EE) messages and media, and exposes them through a local [MCP](https://modelcontextprotocol.io) server on your machine.
 
-Guides: **[What is a LINE MCP server?](https://rikaidev.github.io/yomi/line-mcp/)** · **[LINE MCP 是什麼？Yomi、官方 Bot 與桌面自動化的差異](https://rikaidev.github.io/yomi/zh-tw/line-mcp/)**
+Guides: **[What is a LINE MCP server?](https://rikaidev.github.io/yomi/line-mcp/)** · **[LINE MCP 是什麼？（繁中）](https://rikaidev.github.io/yomi/zh-tw/line-mcp/)** · **[LINE MCP ガイド（日本語）](https://rikaidev.github.io/ja/line-mcp/)**
 
-![license](https://img.shields.io/badge/license-MIT-blue) ![runtime](https://img.shields.io/badge/runtime-node%20%7C%20bun-black) ![protocol](https://img.shields.io/badge/MCP-stdio-green) ![npm](https://img.shields.io/badge/npm-@rikaidev%2Fyomi-red)
+Reference: **[Install Yomi](https://rikaidev.github.io/yomi/install/)** · **[52 MCP tools](https://rikaidev.github.io/yomi/tools/)** · **[Security and E2EE](https://rikaidev.github.io/yomi/security/)** · **[Changelog](https://rikaidev.github.io/yomi/changelog/)**
+
+Directory: **[Yomi on Glama](https://glama.ai/mcp/servers/RikaiDev/yomi)** — browse the tool schema, quality score, and test it in [MCP Inspector](https://glama.ai/mcp/inspector).
+
+![license](https://img.shields.io/badge/license-MIT-blue) ![runtime](https://img.shields.io/badge/runtime-node%20%7C%20bun-black) ![protocol](https://img.shields.io/badge/MCP-stdio-green) ![npm](https://img.shields.io/badge/npm-@rikaidev%2Fyomi-red) [![yomi on Glama](https://glama.ai/mcp/servers/RikaiDev/yomi/badges/score.svg)](https://glama.ai/mcp/servers/RikaiDev/yomi)
 
 > **Unofficial.** Yomi is an independent personal project, not affiliated with or endorsed by LINE. Using it may conflict with LINE’s Terms of Service, and running an extra client can carry account risk (rate limits or suspension). Use it only with your own account and at your own risk. See [Disclaimer](#disclaimer).
 
