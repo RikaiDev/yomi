@@ -372,16 +372,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private var messageRefreshInFlight = Set<String>()
     private var messageLastRefresh: [String: Date] = [:]
     private var hasStartedStartupMessageHydration = false
-    static func bridgeEnvironment() -> [String: String] {
-        // The native desktop owns one user-only credential file. Child Node
-        // bridges must share it directly instead of invoking macOS' `security`
-        // CLI, which would make every short-lived bridge a new Keychain client
-        // and repeatedly prompt for the login password.
-        var environment = ProcessInfo.processInfo.environment
-        environment["YOMI_NO_KEYCHAIN"] = "1"
-        return environment
-    }
-
     init() {
         self.workContexts = WorkContextStore.load()
         let savedAppearance = UserDefaults.standard.string(forKey: "yomi_appearance") ?? AppAppearance.system.rawValue
@@ -557,36 +547,11 @@ final class AppState: ObservableObject, @unchecked Sendable {
         }
         if !silent { self.isSyncing = true }
 
-        guard let nodePath = YomiPathResolver.findNodePath(),
-            let paths = YomiPathResolver.findRunMjs()
-        else {
-            self.isLoadingChats = false
-            self.isSyncing = false
-            self.chatRefreshInFlight = false
-            self.chatLoadError = "Node.js or Yomi runtime is unavailable."
-            self.syncError = self.chatLoadError
-            callback?.call(false)
-            return
-        }
-
-        DispatchQueue.global(qos: .userInitiated).async {
-            let process = DesktopBridgeRunner.makeProcess(nodePath: nodePath, paths: paths)
-            process.launchPath = nodePath
-            process.environment = Self.bridgeEnvironment()
-            process.currentDirectoryPath = paths.projectDir
-            process.arguments = [paths.runMjs, "desktop-inbox"]
-
-            let pipe = DesktopBridgeRunner.outputPipe()
-            process.standardOutput = pipe
-            process.standardError = FileHandle.nullDevice
-
+        Task.detached(priority: .userInitiated) {
             do {
-                try DesktopBridgeRunner.start(process)
-                let data = DesktopBridgeRunner.read(pipe)
-                DesktopBridgeRunner.wait(process)
+                let data = try await self.backend.run("desktop-inbox")
 
-                if DesktopBridgeRunner.status(process) == 0,
-                    let jsonStr = String(data: data, encoding: .utf8),
+                if let jsonStr = String(data: data, encoding: .utf8),
                     let jsonStart = jsonStr.firstIndex(of: "{")
                 {
                     let cleanJson = String(jsonStr[jsonStart...])
@@ -661,6 +626,16 @@ final class AppState: ObservableObject, @unchecked Sendable {
                         return
                     }
                 }
+            } catch YomiBackendError.unavailable {
+                DispatchQueue.main.async {
+                    self.isLoadingChats = false
+                    self.isSyncing = false
+                    self.chatRefreshInFlight = false
+                    self.chatLoadError = "Node.js or Yomi runtime is unavailable."
+                    self.syncError = self.chatLoadError
+                    callback?.call(false)
+                }
+                return
             } catch {}
 
             DispatchQueue.main.async {
@@ -694,12 +669,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
     private func refreshSemanticAttention(completion: ((Bool) -> Void)? = nil) {
         if let completion { semanticRefreshCallbacks.append(DesktopRefreshCallback(completion)) }
         guard !semanticRefreshRunning else { return }
-        guard let nodePath = YomiPathResolver.findNodePath(),
-            let paths = YomiPathResolver.findRunMjs()
-        else {
-            finishSemanticRefresh(succeeded: false)
-            return
-        }
         let pending = Array(chats.filter { $0.attentionTier == .pending }.prefix(8))
         guard !pending.isEmpty else {
             finishSemanticRefresh(succeeded: true)
@@ -710,28 +679,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
             return
         }
         semanticRefreshRunning = true
-        DispatchQueue.global(qos: .utility).async {
-            let process = DesktopBridgeRunner.makeProcess(nodePath: nodePath, paths: paths)
-            process.launchPath = nodePath
-            process.environment = Self.bridgeEnvironment()
-            process.currentDirectoryPath = paths.projectDir
-            process.arguments = [paths.runMjs, "attention-classify"]
-            let outputPipe = DesktopBridgeRunner.outputPipe()
-            let inputPipe = DesktopBridgeRunner.outputPipe()
-            process.standardOutput = outputPipe
-            process.standardError = FileHandle.nullDevice
-            process.standardInput = inputPipe
+        Task.detached(priority: .utility) {
             do {
-                try DesktopBridgeRunner.start(process)
-                inputPipe.fileHandleForWriting.write(payload)
-                try? inputPipe.fileHandleForWriting.close()
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 120) {
-                    if DesktopBridgeRunner.isRunning(process) { DesktopBridgeRunner.terminate(process) }
-                }
-                let data = DesktopBridgeRunner.read(outputPipe)
-                DesktopBridgeRunner.wait(process)
-                if DesktopBridgeRunner.status(process) == 0,
-                    let raw = String(data: data, encoding: .utf8),
+                let data = try await self.backend.run("attention-classify", input: payload, timeout: 120)
+                if let raw = String(data: data, encoding: .utf8),
                     let start = raw.firstIndex(of: "["),
                     let json = String(raw[start...]).data(using: .utf8),
                     let refined = try? JSONDecoder().decode([AttentionRefinement].self, from: json)
@@ -830,13 +781,6 @@ final class AppState: ObservableObject, @unchecked Sendable {
             }
         }
 
-        guard let nodePath = YomiPathResolver.findNodePath(),
-            let paths = YomiPathResolver.findRunMjs()
-        else {
-            self.isLoadingMessages = false
-            self.messageLoadError = self.i18n.t("message_service_missing")
-            return
-        }
         messageRefreshInFlight.insert(chatId)
         if self.currentChatMessages.isEmpty {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { [weak self] in
@@ -854,25 +798,10 @@ final class AppState: ObservableObject, @unchecked Sendable {
         // visible and a later poll can safely try again.
         let bridgeTimeout: TimeInterval = cached.isEmpty ? 20 : 12
 
-        DispatchQueue.global(qos: .userInitiated).async {
-            let process = DesktopBridgeRunner.makeProcess(nodePath: nodePath, paths: paths)
-            process.launchPath = nodePath
-            process.environment = Self.bridgeEnvironment()
-            process.currentDirectoryPath = paths.projectDir
-            process.arguments = [paths.runMjs, "messages", chatId, "40"]
-
-            let pipe = DesktopBridgeRunner.outputPipe()
-            process.standardOutput = pipe
-            process.standardError = FileHandle.nullDevice
-
+        Task.detached(priority: .userInitiated) {
             do {
-                try DesktopBridgeRunner.start(process)
                 // A stuck bridge must never hold the detail pane forever.
-                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + bridgeTimeout) {
-                    if DesktopBridgeRunner.isRunning(process) { DesktopBridgeRunner.terminate(process) }
-                }
-                let data = DesktopBridgeRunner.read(pipe)
-                DesktopBridgeRunner.wait(process)
+                let data = try await self.backend.runAllowingFailure("messages", [chatId, "40"], timeout: bridgeTimeout)
 
                 if let jsonStr = String(data: data, encoding: .utf8),
                     let jsonStart = jsonStr.firstIndex(of: "[")
@@ -937,6 +866,13 @@ final class AppState: ObservableObject, @unchecked Sendable {
                         return
                     }
                 }
+            } catch YomiBackendError.unavailable {
+                DispatchQueue.main.async {
+                    self.messageRefreshInFlight.remove(chatId)
+                    self.isLoadingMessages = false
+                    self.messageLoadError = self.i18n.t("message_service_missing")
+                }
+                return
             } catch {}
 
             DispatchQueue.main.async {
