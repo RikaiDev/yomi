@@ -1,6 +1,6 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "io.github.rikaidev/yomi",
+  "name": "io.github.RikaiDev/yomi",
   "title": "Yomi — Personal LINE MCP Server",
   "description": "Open-source personal LINE MCP server: read, reply, search, and send encrypted media locally.",
   "version": "0.7.33",
