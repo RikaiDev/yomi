@@ -47,8 +47,8 @@ main() {
   if ! check_staged; then
     echo ""
     echo "🚫 偵測到本機安裝指令，這違反發版 SOP："
-    echo "   正確流程：git push → npm publish → brew formula 更新 → brew upgrade"
-    echo "   參考：~/.agents/harness/release-harness.sh"
+    echo "   正確流程：npm run release -- patch|minor|major（含 tap formula 更新與 brew upgrade）"
+    echo "   參考：RELEASING.md 與 .agents/rules/release.md"
     exit 1
   fi
   check_shell_aliases

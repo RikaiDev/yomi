@@ -48,7 +48,7 @@ Yomi rules win over these texts wherever they differ.
 | [separate shared state](../reference/pstack/principle-separate-before-serializing-shared-state.md) | daemon / capture lock | guard:`data-dir`, guard:`revision-store` |
 | [attack the premise](../reference/pstack/principle-attack-the-premise.md) | debug workflow | none |
 | [boundary discipline](../reference/pstack/principle-boundary-discipline.md) | module ownership in one-thing-one-owner | none |
-| [build the lever](../reference/pstack/principle-build-the-lever.md) | scripts and guards | none |
+| [build the lever](../reference/pstack/principle-build-the-lever.md) | `scripts/release.mjs` (release + Homebrew tap sync) | guard:`release-owner`; `scripts/release.test.mjs` |
 | [exhaust the design space](../reference/pstack/principle-exhaust-the-design-space.md) | design review | none |
 | [experience first](../reference/pstack/principle-experience-first.md) | desktop / MCP surface | none |
 | [explain the number](../reference/pstack/principle-explain-the-number.md) | benchmark evidence in the change | none |

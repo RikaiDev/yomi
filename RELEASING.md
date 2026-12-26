@@ -7,38 +7,43 @@ missed edit *after* the package is public.
 
 ## Cut a release
 
-1. **Bump the version.** This also syncs `src/version.ts` and creates the
-   commit + tag for you:
+Releasing is one command. `scripts/release.mjs` is the single owner for the
+release artifacts: version bump, git tag, GitHub Release, npm tarball wait,
+Homebrew tap formula, and local `brew upgrade`.
 
-   ```bash
-   npm version patch     # or: minor | major
-   ```
+```bash
+npm run release -- patch    # or: minor | major
+```
 
-   The `version` lifecycle script runs `scripts/sync-version.mjs`, so
-   `src/version.ts`'s `YOMI_VERSION` can never drift from `package.json`.
+From a clean, synced `main` it:
 
-2. **Push the commit and tag:**
+1. runs `npm version <bump>` — the `version` lifecycle script runs
+   `scripts/sync-version.mjs`, so `src/version.ts`, `Info.plist` and
+   `Cargo.toml` cannot drift from `package.json`;
+2. pushes the commit and tag (`git push --follow-tags`);
+3. creates the GitHub Release for that tag with notes generated
+   deterministically by `scripts/release-notes.mjs` (grouped Features / Fixes
+   / Performance / Refactoring / Internal); do NOT hand-write notes or use
+   `--generate-notes`;
+4. waits for the published npm tarball, failing fast if
+   `.github/workflows/publish.yml` fails;
+5. downloads the tarball, computes its sha256, rewrites `Formula/yomi.rb`
+   (url + sha256) in the Homebrew tap checkout, commits only that formula,
+   pushes the tap, and verifies the remote branch head;
+6. runs `brew upgrade yomi` and verifies the installed binary reports the
+   released version.
 
-   ```bash
-   git push --follow-tags
-   ```
+If npm already published but the tap or local brew step failed, resume with:
 
-3. **Create the GitHub Release** for that tag — this triggers
-   `.github/workflows/publish.yml`. The notes are generated deterministically
-   from the range's Conventional Commits by `scripts/release-notes.mjs`, so
-   every release reads the same way (grouped Features / Fixes / Performance /
-   Refactoring / Internal, with a compare link) — do NOT hand-write them or use
-   `--generate-notes`:
+```bash
+npm run release -- --sync-tap <version>
+```
 
-   ```bash
-   TAG="v$(node -p "require('./package.json').version")"
-   gh release create "$TAG" --title "$TAG" \
-     --notes "$(node scripts/release-notes.mjs "$TAG")"
-   ```
-
-   Preview the notes for any tag first with `node scripts/release-notes.mjs <tag>`.
-   Pass `--headline "<one sentence>"` to prepend a single lead line above the
-   sections when a release warrants one; the section structure stays fixed.
+Never hand-edit `Formula/yomi.rb` or run separate `curl` / `shasum` / `sed`
+steps; this is enforced by rule `release-owner` (see
+`.agents/rules/release.md`). Preview release notes for any tag with
+`node scripts/release-notes.mjs <tag>`; pass `--headline "<one sentence>"` to
+prepend a single lead line above the sections when a release warrants one.
 
 ## What the publish workflow verifies before `npm publish`
 

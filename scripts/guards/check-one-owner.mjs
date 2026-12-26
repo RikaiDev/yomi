@@ -233,6 +233,54 @@ if (runMjs) {
   })
 }
 
+// 10. Homebrew tap formula sync has one writer: scripts/release.mjs.
+function walkReleaseFiles(dir, out = []) {
+  if (!existsSync(dir)) return out
+  for (const entry of readdirSync(dir)) {
+    const abs = join(dir, entry)
+    const stat = statSync(abs)
+    if (stat.isDirectory()) {
+      walkReleaseFiles(abs, out)
+    } else if (
+      /\.(mjs|js|ts|sh|bash|yml|yaml)$/.test(entry) &&
+      !/\.test\./.test(entry)
+    ) {
+      out.push(abs)
+    }
+  }
+  return out
+}
+
+const releaseOwner = 'scripts/release.mjs'
+const releaseScanExempt = new Set([releaseOwner, 'scripts/guards/check-one-owner.mjs'])
+const releaseFiles = [
+  ...walkReleaseFiles(join(root, 'scripts')),
+  ...walkReleaseFiles(join(root, '.github/workflows')),
+  ...['pre-commit', 'pre-push']
+    .map((name) => join(root, '.githooks', name))
+    .filter((abs) => existsSync(abs)),
+].map((abs) => ({
+  abs,
+  rel: relative(root, abs).replaceAll('\\', '/'),
+  text: readFileSync(abs, 'utf8'),
+}))
+
+const tapMutationPatterns = [
+  /Formula\/.*\.rb/,
+  /registry\.npmjs\.org\/@rikaidev\//,
+  /yomi-\d+\.\d+\.\d+\.tgz/,
+]
+
+for (const file of releaseFiles) {
+  if (releaseScanExempt.has(file.rel)) continue
+  scanLines(
+    file,
+    'release-owner',
+    (line) => tapMutationPatterns.some((pattern) => pattern.test(line)),
+    'Homebrew tap formula sync and npm tarball sha256 are owned by scripts/release.mjs (npm run release); do not add a second formula writer',
+  )
+}
+
 if (violations.length > 0) {
   for (const v of violations) {
     console.error(v.rel + ':' + v.line + ' [' + v.rule + '] ' + v.message)

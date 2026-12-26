@@ -11,6 +11,9 @@ routes work; it does not require a full repository read.
 - `.agents/rules/one-thing-one-owner.md` — one fact owner, one implementation
   path, one entrypoint per outcome. Call the owner listed there before adding
   a helper, cache, parser, or command path.
+- `.agents/rules/release.md` — releasing and syncing the Homebrew tap is one
+  command, `npm run release -- <patch|minor|major>`; never hand-edit
+  `Formula/yomi.rb`.
 
 ## Map
 
@@ -26,6 +29,9 @@ routes work; it does not require a full repository read.
 - Capture/index: `src/search/` — `capture.ts` owns polling, `capture-lock.ts`
   owns single-writer locking, `store.ts` owns SQLite.
 - Attention/ambient: `src/attention/`, `src/ambient/`.
+- Release and Homebrew tap: `scripts/release.mjs` (`npm run release`) owns
+  version bump, tag/release, npm publish wait, tap formula update and brew
+  upgrade; `scripts/release-notes.mjs` owns release notes.
 - Run `npm run guard:one-owner` before finishing a change that touches any
   owner above.
 

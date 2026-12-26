@@ -29,6 +29,16 @@ test('one-owner guard fails on the real prior duplicate implementations', () => 
       ].join('\n'),
     )
     writeFileSync(join(root, 'run.mjs'), "const q = await load('cli/query');\n")
+    // Reproduces the stale release-harness.sh sed update of a tap formula.
+    mkdirSync(join(root, 'scripts'), { recursive: true })
+    writeFileSync(
+      join(root, 'scripts/manual-tap.sh'),
+      [
+        'FORMULA_PATH="$TAP/Formula/$TOOL_NAME.rb"',
+        'tarball_url="https://registry.npmjs.org/@rikaidev/$TOOL_NAME/-/$TOOL_NAME-$VERSION.tgz"',
+        'sed -i.bak -e \'s/^  sha256 ".*"/  sha256 "$SHA"/\' "$FORMULA_PATH"',
+      ].join('\n'),
+    )
     const result = spawnSync(process.execPath, [guard, '--root', root], {
       encoding: 'utf8',
     })
@@ -42,6 +52,7 @@ test('one-owner guard fails on the real prior duplicate implementations', () => 
       'message-helper',
       'media-kind-map',
       'bridge-entrypoint',
+      'release-owner',
     ]) {
       expect(stderr).toContain('[' + rule + ']')
     }

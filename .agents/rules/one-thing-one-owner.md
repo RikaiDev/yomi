@@ -29,6 +29,7 @@ the same outcome. Before adding one, state why the first owner cannot be fixed.
 | Data directory | `src/util/data-dir.ts`: `yomiDataPath` | reimplement `YOMI_DATA_DIR` / `Application Support/yomi` |
 | LINE content-type labels | `src/line/core/constants.ts`: `CONTENT_TYPE_LABELS` | duplicate the enum-to-label map |
 | Desktop/bridge command execution | `src/bridge/commands.ts`, routed by `src/bridge/contract.ts` and daemon `/bridge` | a second switch/implementation in `run.mjs` or a second LINE session per action |
+| Release + Homebrew tap formula sync | `scripts/release.mjs`: `npm run release -- <patch\|minor\|major>` | hand-editing `Formula/yomi.rb` or deriving the npm tarball sha256 in another script |
 
 Cached faces must declare their source and lifetime: the message-box snapshot
 and recent-message fallback cache are keyed by the LINE sync `revision` with a
