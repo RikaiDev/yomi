@@ -20,7 +20,7 @@ function box(id: string, unreadCount: number, deliveredTime: number) {
 }
 
 function createService(boxes: any[], revision = 1) {
-  const calls = { all: 0, single: 0, sync: 0 }
+  const calls = { all: 0, single: 0, sync: 0, square: 0 }
   const service: any = {
     chatCache: new Map(),
     nameCache: new Map(),
@@ -45,7 +45,10 @@ function createService(boxes: any[], revision = 1) {
       getChats: async () => [],
       getContacts: async () => [],
       getContact: async () => null,
-      getJoinedSquareChats: async () => [],
+      getJoinedSquareChats: async () => {
+        calls.square += 1
+        return []
+      },
     },
   }
   return { service, calls }
@@ -115,10 +118,12 @@ describe('handleListConversations', () => {
 
     expect(calls.sync).toBe(0)
     expect(calls.all).toBe(1)
+    expect(calls.square).toBe(1)
 
     service.client.revision = 2
     await handleListConversations(service, { limit: 4 })
     expect(calls.all).toBe(2)
+    expect(calls.square).toBe(2)
   })
 
   test('a standalone reader advances the checkpoint once', async () => {

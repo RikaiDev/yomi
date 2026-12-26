@@ -33,12 +33,22 @@ export interface ListBoxesOptions {
 }
 
 /**
- * A message-box snapshot may be reused while the LINE sync revision is
- * unchanged: every new message, read receipt, or box metadata change arrives
- * as a sync operation and advances that revision. The short TTL additionally
- * bounds staleness if a sync poll has not yet observed an external change.
+ * A snapshot may be reused while the LINE sync revision is unchanged: every
+ * new message, read receipt, or box metadata change arrives as a sync
+ * operation and advances that revision. A process with live sync polling
+ * (capture owner / polling client) therefore only needs a long safety TTL; a
+ * standalone process without a poll loop keeps a short TTL because it cannot
+ * observe external changes until its next fetch.
  */
-const BOX_CACHE_TTL_MS = 5000
+const LIVE_REVISION_CACHE_TTL_MS = 5 * 60 * 1000
+const UNPOLLED_CACHE_TTL_MS = 5000
+
+/** Cache lifetime for revision-keyed snapshots in this process. */
+export function revisionCacheTtlMs(service: LineProtocolService): number {
+  return service.captureOwner || service.client?.polling
+    ? LIVE_REVISION_CACHE_TTL_MS
+    : UNPOLLED_CACHE_TTL_MS
+}
 const boxCache = new WeakMap<
   object,
   {
@@ -66,7 +76,7 @@ export async function listBoxesByRecency(
   const revision = Number(service.client?.revision)
   const cacheable = Number.isFinite(revision) && revision >= 0
   const pageSize = options.pageSize ?? 100
-  const maxAgeMs = options.maxAgeMs ?? BOX_CACHE_TTL_MS
+  const maxAgeMs = options.maxAgeMs ?? revisionCacheTtlMs(service)
   const now = Date.now()
   if (cacheable) {
     const cached = boxCache.get(service)
@@ -78,7 +88,7 @@ export async function listBoxesByRecency(
       maxAgeMs > 0 &&
       now - cached.at < maxAgeMs
     ) {
-      return cached.boxes
+      return [...cached.boxes]
     }
   }
   const result = await service.client.getAllMessageBoxes({

@@ -14,6 +14,7 @@ import {
   latestMessage,
   listBoxesByRecency,
   messageTimestamp,
+  revisionCacheTtlMs,
 } from './message-box-recency.js'
 import {
   callHistoryPreview,
@@ -180,10 +181,34 @@ async function buildBoxSnapshot(
   }
 }
 
+const squareSnapshotCache = new WeakMap<
+  object,
+  {
+    revision: number
+    limit: number
+    at: number
+    snapshots: ConversationSnapshot[]
+  }
+>()
+
 async function listSquareSnapshots(
   service: LineProtocolService,
   limit: number,
 ): Promise<ConversationSnapshot[]> {
+  const revision = Number(service.client?.revision)
+  const cacheable = Number.isFinite(revision) && revision >= 0
+  const now = Date.now()
+  if (cacheable) {
+    const cached = squareSnapshotCache.get(service)
+    if (
+      cached &&
+      cached.revision === revision &&
+      cached.limit === limit &&
+      now - cached.at < revisionCacheTtlMs(service)
+    ) {
+      return cached.snapshots
+    }
+  }
   const squareChats = await service.client.getJoinedSquareChats(limit)
   const hydrated = await Promise.all(
     (squareChats || []).map(async (chat: any) => {
@@ -218,7 +243,7 @@ async function listSquareSnapshots(
       return hydratedChat
     }),
   )
-  return hydrated.map((chat: any): ConversationSnapshot => {
+  const snapshots = hydrated.map((chat: any): ConversationSnapshot => {
     const last = chat.lastMessage
     const timestamp = Number(last?.createdTime || last?.[6] || last?.[5] || 0)
     const content = last ? squareMessageContent(last) : null
@@ -243,6 +268,15 @@ async function listSquareSnapshots(
       lastSenderName: chat.lastSenderName ?? null,
     }
   })
+  if (cacheable) {
+    squareSnapshotCache.set(service, {
+      revision,
+      limit,
+      at: now,
+      snapshots,
+    })
+  }
+  return snapshots
 }
 
 /**

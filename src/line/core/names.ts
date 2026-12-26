@@ -104,12 +104,23 @@ export async function resolveContacts(
   }
   if (missing.length > 0) {
     const contacts = await service.client.getContacts(missing)
+    const returned = new Set<string>()
     for (const contact of contacts as any[]) {
       if (!contact?.mid) continue
+      returned.add(contact.mid)
       cache.set(contact.mid, contact)
       resolved.set(contact.mid, contact)
       const name = contactDisplayName(contact)
       if (name) service.nameCache.set(contact.mid, name)
+    }
+    // Remember misses too: a MID LINE does not return as a contact is not
+    // going to start returning within this process, and re-asking on every
+    // inbox refresh is a network round trip per request.
+    for (const mid of missing) {
+      if (!returned.has(mid)) {
+        cache.set(mid, null)
+        resolved.set(mid, null)
+      }
     }
   }
   return resolved
