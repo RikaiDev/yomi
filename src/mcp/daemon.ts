@@ -35,7 +35,13 @@ import {
 import { dirname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { fileURLToPath } from 'node:url'
-import { createMcpHandler } from '@modelcontextprotocol/server'
+import {
+  createMcpHandler,
+  hostHeaderValidationResponse,
+  localhostAllowedHostnames,
+  localhostAllowedOrigins,
+  originValidationResponse,
+} from '@modelcontextprotocol/server'
 import {
   StdioServerTransport,
   serveStdio,
@@ -829,7 +835,11 @@ async function startDaemonServerLocked(
     })
 
     try {
-      const webRes = await mcpHandler.fetch(webReq)
+      // DNS rebinding protection, required by the MCP Streamable HTTP spec.
+      const webRes =
+        hostHeaderValidationResponse(webReq, localhostAllowedHostnames()) ??
+        originValidationResponse(webReq, localhostAllowedOrigins()) ??
+        (await mcpHandler.fetch(webReq))
       res.writeHead(webRes.status, Object.fromEntries(webRes.headers.entries()))
       if (webRes.body) {
         const reader = webRes.body.getReader()
