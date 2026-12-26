@@ -5,6 +5,7 @@ import { parseMentionEntries } from '../../line/core/mention.js'
 import { listBoxesByRecency } from '../../line/core/message-box-recency.js'
 import {
   contentTypeLabel as describeContentType,
+  isUnsent,
   messageStickerInfo,
 } from '../../line/core/message-content.js'
 import { sanitizeMessagePreview } from '../../line/core/message-preview.js'
@@ -20,6 +21,18 @@ import { createPhiAccumulator, maskInto, phiNote } from '../phi-guard.js'
 import { jsonResult, toolError, toonText } from './shared.js'
 
 const log = createCliLogger('Yomi')
+
+/** What a reader is told a message holds. A retracted one holds nothing to open. */
+function messageBody(message: any, contentType: number) {
+  if (isUnsent(message)) return { mediaType: null, text: '[已收回訊息]' }
+  const hasMedia = resolveLineMediaDescriptor(message) !== null
+  return {
+    mediaType: hasMedia ? resolveLineMediaType(contentType) : null,
+    text:
+      sanitizeMessagePreview(message.text) ||
+      (message.text ? '[加密訊息]' : null),
+  }
+}
 
 function classifySourceType(
   _chatId: string,
@@ -223,7 +236,7 @@ export async function handleGetChatMessages(
     const stickerInfo = messageStickerInfo(message)
     const replyTo = extractReplyTo(message)
     const mentions = extractMentions(message)
-    const hasMedia = resolveLineMediaDescriptor(message) !== null
+    const body = messageBody(message, contentTypeNum)
     let readTime: number | undefined
     if (isSelf && receipt?.lastReadMessageId) {
       try {
@@ -246,13 +259,9 @@ export async function handleGetChatMessages(
       id: message.id,
       contentType: contentTypeNum,
       contentTypeLabel,
-      mediaType: hasMedia ? resolveLineMediaType(contentTypeNum) : null,
+      mediaType: body.mediaType,
       mentions,
-      text: maskInto(
-        acc,
-        sanitizeMessagePreview(message.text) ||
-          (message.text ? '[加密訊息]' : null),
-      ),
+      text: maskInto(acc, body.text),
       e2eeDecrypted: message.e2eeDecrypted ?? null,
       isSelf,
       sourceType,
@@ -352,7 +361,7 @@ export async function handleGetUnreadDigest(
           const stickerInfo = messageStickerInfo(m)
           const replyTo = extractReplyTo(m)
           const mentions = extractMentions(m)
-          const hasMedia = resolveLineMediaDescriptor(m) !== null
+          const body = messageBody(m, contentTypeNum)
           return {
             createdTime: m.createdTime,
             deliveredTime: m.deliveredTime,
@@ -361,12 +370,9 @@ export async function handleGetUnreadDigest(
             id: m.id,
             contentType: contentTypeNum,
             contentTypeLabel,
-            mediaType: hasMedia ? resolveLineMediaType(contentTypeNum) : null,
+            mediaType: body.mediaType,
             mentions,
-            text: maskInto(
-              acc,
-              sanitizeMessagePreview(m.text) || (m.text ? '[加密訊息]' : null),
-            ),
+            text: maskInto(acc, body.text),
             e2eeDecrypted: m.e2eeDecrypted ?? null,
             isSelf,
             sourceType,

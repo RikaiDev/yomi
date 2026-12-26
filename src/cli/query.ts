@@ -15,6 +15,7 @@ import { parseMentionRanges } from '../line/core/mention.js'
 import { messageTimestamp } from '../line/core/message-box-recency.js'
 import {
   formatTimestamp,
+  isUnsent,
   messageAltText,
   messageDisplayText,
   messageFileName,
@@ -489,7 +490,7 @@ export async function cliGetChatMessagesJson(
         flexDocument: rich?.flexDocument || null,
         fileName: messageFileName(m),
         isDecryptFailure: Boolean(m.e2eeDecryptFailure),
-        isUnsent: metadata.UNSENT === 'true',
+        isUnsent: isUnsent(m),
         mentionRanges: parseMentionRanges(metadata),
         emojiRanges: parseEmojiRanges(metadata),
       }

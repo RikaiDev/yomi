@@ -155,8 +155,16 @@ export function messagePlaceholder(
   }
 }
 
+/**
+ * Whether the sender retracted the message. LINE keeps the record and strips the
+ * encrypted body, so whatever media it still addresses cannot be read.
+ */
+export function isUnsent(message: any): boolean {
+  return message?.contentMetadata?.UNSENT === 'true'
+}
+
 export function messageFallback(message: any): string {
-  if (message?.contentMetadata?.UNSENT === 'true') return '[yomi:unsent]'
+  if (isUnsent(message)) return '[yomi:unsent]'
   const altText = messageAltText(message?.contentMetadata)
   if (altText) return altText
   return message?.e2eeDecryptFailure

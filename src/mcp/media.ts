@@ -22,6 +22,7 @@ import {
 import { isSquareChatMid } from '../line/client/square-service/client.js'
 import { CONTENT_TYPE } from '../line/core/constants.js'
 import { decryptLineMediaBytes } from '../line/core/media-decrypt.js'
+import { isUnsent } from '../line/core/message-content.js'
 
 interface LineMediaDescriptor {
   fileName: string | null
@@ -261,6 +262,15 @@ class MissingDecryptMaterialError extends LineMediaAccessError {
   }
 }
 
+/** Thrown when the sender retracted the message: only an unreadable leftover object remains. */
+class UnsentMessageError extends LineMediaAccessError {
+  public readonly code = 'message_unsent'
+
+  constructor(messageId: string) {
+    super(`message_unsent: the sender retracted message ${messageId}`)
+  }
+}
+
 /** Thrown when the message's content type is not a downloadable media type (e.g. plain text, sticker ref). */
 class UnsupportedMediaTypeError extends LineMediaAccessError {
   public readonly code = 'unsupported_media_type'
@@ -342,6 +352,7 @@ export async function fetchLineMessageMedia(
       `message ${messageId} not found in recent history of ${chatId}`,
     )
   }
+  if (isUnsent(message)) throw new UnsentMessageError(messageId)
   const contentType = Number(message.contentType)
   if (!DOWNLOADABLE_CONTENT_TYPES.has(contentType)) {
     throw new UnsupportedMediaTypeError(contentType, messageId)

@@ -108,3 +108,20 @@ test('legacy image without OID/SID is fetched from OBS by message id', async () 
     globalThis.fetch = originalFetch
   }
 })
+
+test('a retracted image is refused instead of returning what is left of it', async () => {
+  const message = {
+    id: 'unsent-image-1',
+    contentType: 1,
+    contentMetadata: { OID: 'o', SID: 'emi', UNSENT: 'true' },
+  }
+
+  await expect(
+    fetchLineMessageMedia(
+      { client: {}, getRecentMessages: async () => [message] },
+      'c-group',
+      'unsent-image-1',
+      false,
+    ),
+  ).rejects.toThrow('message_unsent')
+})
