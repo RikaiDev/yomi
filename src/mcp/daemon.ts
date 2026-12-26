@@ -45,6 +45,7 @@ import { isBridgeCommand } from '../bridge/contract.js'
 import { LineProtocolService } from '../line/core/service.js'
 import { startCapture } from '../search/capture.js'
 import { getDefaultEmbedder } from '../search/default-embedder.js'
+import { embeddingChildEntry } from '../search/embedding-process.js'
 import { openDaemonStderr, startDaemonLogGuard } from '../util/daemon-log.js'
 import { yomiDataPath } from '../util/data-dir.js'
 import { createCliLogger } from '../util/log.js'
@@ -493,6 +494,15 @@ export interface EventLoopWatchdogOptions {
   onStall?: (driftMs: number) => void
   /** When the machine last woke, in epoch milliseconds. Injectable for tests. */
   lastWake?: () => number | null
+  /**
+   * Whether the daemon's on-disk runtime is still complete. npm replaces an
+   * npx cache directory on package updates, deleting the dist/ a running
+   * daemon loaded from; such a process can no longer fork its embedding child
+   * or import anything, so it must exit for a fresh install to take over.
+   */
+  isRuntimeIntact?: () => boolean
+  /** Called instead of `process.exit(1)` when runtime files vanish — for tests. */
+  onRuntimeLost?: () => void
 }
 
 /**
@@ -554,6 +564,18 @@ export function startEventLoopWatchdog(
   const lastWake = options.lastWake ?? lastWakeTime
   let expected = Date.now() + intervalMs
   const timer = setInterval(() => {
+    if (options.isRuntimeIntact && !options.isRuntimeIntact()) {
+      clearInterval(timer)
+      log.error('daemon.runtime_missing', {
+        action: 'exiting_for_client_restart',
+      })
+      if (options.onRuntimeLost) {
+        options.onRuntimeLost()
+      } else {
+        process.exit(1)
+      }
+      return
+    }
     const now = Date.now()
     const drift = now - expected
     const previousSample = expected - intervalMs
@@ -937,7 +959,9 @@ async function startDaemonServerLocked(
   server.once('close', cleanup)
 
   if (options.watchdog ?? true) {
-    startEventLoopWatchdog()
+    startEventLoopWatchdog({
+      isRuntimeIntact: () => existsSync(embeddingChildEntry()),
+    })
   }
 
   if (!options.quiet) {
@@ -1068,6 +1092,28 @@ export async function startDaemonInBackground(
 }
 
 /**
+ * Whether the daemon's loaded build no longer matches its on-disk dist/.
+ *
+ * A missing dist/ counts as stale: npm replaces an npx cache directory when
+ * the package updates, which removes the running daemon's dist/ underneath
+ * it. Previously computeDistBuildId() returned null for a missing directory
+ * and the daemon was treated as current, leaving it alive with no files to
+ * fork or import.
+ */
+export function isDaemonRuntimeStale(
+  daemon: DaemonInfo,
+  { quietMs }: { quietMs?: number } = {},
+): boolean {
+  if (!daemon.distPath || !daemon.buildId) return false
+  if (!existsSync(daemon.distPath)) return true
+  const current =
+    quietMs === undefined
+      ? computeDistBuildId(daemon.distPath)
+      : computeDistBuildId(daemon.distPath, { quietMs })
+  return current !== null && current !== daemon.buildId
+}
+
+/**
  * Ensure the running daemon (if any) matches what should be running: this
  * installed Yomi version, and the build currently on the daemon's own disk.
  * A stale daemon — older version, or its dist/ rebuilt underneath it — is
@@ -1081,11 +1127,7 @@ export async function ensureDaemonUpToDate(): Promise<DaemonInfo | null> {
 
   const versionStale =
     !!daemon.version && compareVersions(YOMI_VERSION, daemon.version) > 0
-  let rebuildStale = false
-  if (daemon.distPath && daemon.buildId) {
-    const current = computeDistBuildId(daemon.distPath)
-    rebuildStale = current !== null && current !== daemon.buildId
-  }
+  const rebuildStale = isDaemonRuntimeStale(daemon)
   if (!versionStale && !rebuildStale) {
     return daemon
   }

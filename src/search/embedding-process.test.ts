@@ -43,6 +43,16 @@ test('answers go to the request they belong to', async () => {
   expect(answers).toEqual([[[1], [2]], [[3]]])
 })
 
+test('a missing child entry rejects with an actionable error and no process', async () => {
+  const embedding = new EmbeddingProcess(
+    join(tmpdir(), 'yomi-missing-child.mjs'),
+  )
+  await expect(embedding.embed(['x'])).rejects.toThrow(
+    'Embedding process entry is missing',
+  )
+  expect(embedding.pid).toBeNull()
+})
+
 test('a model error rejects its request and keeps the process', async () => {
   const embedding = start()
   await expect(embedding.embed(['refuse'])).rejects.toThrow('no model')

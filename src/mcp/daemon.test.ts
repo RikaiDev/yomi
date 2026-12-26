@@ -35,6 +35,7 @@ import {
   daemonSocketPath,
   ensureDaemonResponsive,
   isDaemonHealthy,
+  isDaemonRuntimeStale,
   proxyStdioToDaemon,
   readDaemonInfo,
   releaseDaemonLock,
@@ -235,6 +236,32 @@ describe('Yomi MCP Daemon', () => {
     } finally {
       rmSync(dirA, { recursive: true, force: true })
       rmSync(dirB, { recursive: true, force: true })
+    }
+  })
+
+  test('a daemon whose dist/ was replaced or removed is stale', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'yomi-dist-stale-'))
+    const daemon: DaemonInfo = {
+      pid: process.pid,
+      port: 3333,
+      host: '127.0.0.1',
+      startedAt: '',
+      version: YOMI_VERSION,
+      distPath: dir,
+      buildId: null,
+    }
+    try {
+      writeFileSync(join(dir, 'a.js'), 'export const a = 1', 'utf8')
+      daemon.buildId = computeDistBuildId(dir, { quietMs: 0 })
+      expect(isDaemonRuntimeStale(daemon, { quietMs: 0 })).toBe(false)
+
+      writeFileSync(join(dir, 'a.js'), 'export const a = 22', 'utf8')
+      expect(isDaemonRuntimeStale(daemon, { quietMs: 0 })).toBe(true)
+
+      rmSync(dir, { recursive: true, force: true })
+      expect(isDaemonRuntimeStale(daemon, { quietMs: 0 })).toBe(true)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
     }
   })
 
@@ -571,6 +598,25 @@ describe('event-loop watchdog', () => {
     }
     expect(await gapWith(() => Date.now())).toBe(0)
     expect(await gapWith(() => Date.now() - 60_000)).toBeGreaterThan(0)
+  })
+
+  test('a missing runtime exits instead of stalling', async () => {
+    const stalls: number[] = []
+    let lost = 0
+    const watchdog = startEventLoopWatchdog({
+      intervalMs: 10,
+      maxStallMs: 5_000,
+      isRuntimeIntact: () => false,
+      onStall: (drift) => stalls.push(drift),
+      onRuntimeLost: () => lost++,
+    })
+    try {
+      await new Promise((r) => setTimeout(r, 50))
+      expect(lost).toBe(1)
+      expect(stalls).toEqual([])
+    } finally {
+      watchdog.stop()
+    }
   })
 
   test('a healthy loop never fires onStall', async () => {

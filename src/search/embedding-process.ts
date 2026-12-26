@@ -9,6 +9,7 @@
  */
 
 import { type ChildProcess, fork } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -29,7 +30,7 @@ interface PendingRequest {
 }
 
 /** Path of the child entry next to this module, as source or as build output. */
-function defaultEntry(): string {
+export function embeddingChildEntry(): string {
   const here = fileURLToPath(import.meta.url)
   return fileURLToPath(
     new URL(`./embedding-child${extname(here)}`, import.meta.url),
@@ -45,7 +46,7 @@ export class EmbeddingProcess {
   private nextId = 1
   private readonly pending = new Map<number, PendingRequest>()
 
-  constructor(private readonly entry: string = defaultEntry()) {}
+  constructor(private readonly entry: string = embeddingChildEntry()) {}
 
   /** Pid of the running child, or null when none is running. */
   get pid(): number | null {
@@ -77,6 +78,15 @@ export class EmbeddingProcess {
   }
 
   private start(): ChildProcess {
+    // npm can replace an npx cache directory underneath a running daemon
+    // (for example while updating @rikaidev/yomi). Forking then dumps a raw
+    // MODULE_NOT_FOUND stack into the daemon log; fail the request with an
+    // actionable message instead, and let the worker back off.
+    if (!existsSync(this.entry)) {
+      throw new Error(
+        `Embedding process entry is missing: ${this.entry} (the running install may have been replaced; restart the daemon)`,
+      )
+    }
     const child = fork(this.entry, [], {
       // stdout carries the MCP protocol in a stdio server, so the child must
       // not inherit it.

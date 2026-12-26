@@ -194,9 +194,10 @@ export async function collectMessages(
  * Embed a bounded batch of indexed messages that still lack a vector for the
  * given model, in batches, from stored text alone (no LINE round-trip).
  *
- * Best-effort: if the model fails mid-batch it stops and returns what it
- * managed, leaving the rest keyword-only rather than aborting. Idempotent —
- * a fully-embedded index makes this a no-op.
+ * If the model fails mid-batch it logs the failure and rethrows so the
+ * background worker's backoff applies to a broken embedder; vectors stored
+ * before the failure stay saved. Idempotent — a fully-embedded index makes
+ * this a no-op.
  *
  * This is the unit of work the background embedding worker calls on every
  * idle tick: a small, bounded batch instead of the whole backlog, so the
@@ -246,7 +247,11 @@ export async function embedMissingBatch(
         error: error?.message ?? String(error),
         remaining: missing.length - embedded,
       })
-      break
+      // Swallowing here made the worker treat a dead embedder as a
+      // successful no-op tick: it reset the backoff and retried every
+      // interval forever. Rethrow so the worker backs off (and logs
+      // worker_failed), while rows embedded before the failure stay saved.
+      throw error
     }
     if (i + batchSize < missing.length) {
       await yieldToEventLoop()

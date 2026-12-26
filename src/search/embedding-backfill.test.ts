@@ -108,6 +108,36 @@ test('embedMissingBatch embeds only the requested number of rows', async () => {
   ).toHaveLength(1)
 })
 
+test('embedMissingBatch rethrows a failed batch so the worker can back off', async () => {
+  const embedder = {
+    modelLabel: 'failing-model',
+    async embed(): Promise<number[][]> {
+      throw new Error('Embedding process entry is missing')
+    },
+    async embedQuery(): Promise<number[]> {
+      throw new Error('Embedding process entry is missing')
+    },
+  }
+  upsertMessages(
+    [
+      {
+        chatId: 'c9',
+        chatName: 'F',
+        messageId: 'mf1',
+        fromMid: 'u9',
+        fromName: 'W',
+        text: '無法嵌入的訊息',
+        createdTime: 9000,
+      },
+    ],
+    handle,
+  )
+  await expect(embedMissingBatch(embedder, 4, handle)).rejects.toThrow(
+    'entry is missing',
+  )
+  expect(getEmbeddingCount('failing-model', handle)).toBe(0)
+})
+
 test('getMessagesMissingEmbedding honours its limit', () => {
   upsertMessages(
     [
