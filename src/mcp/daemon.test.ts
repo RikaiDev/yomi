@@ -12,6 +12,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs'
+import { request as httpRequest } from 'node:http'
 import {
   createConnection,
   createServer as createNetServer,
@@ -44,6 +45,42 @@ import {
   stopDaemon,
 } from './daemon.js'
 
+/** Send one HTTP request with explicit Host/Origin headers (fetch forbids Host). */
+function httpCall(
+  port: number,
+  path: string,
+  options: {
+    method?: string
+    headers?: Record<string, string>
+    body?: string
+  } = {},
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest(
+      {
+        host: '127.0.0.1',
+        port,
+        path,
+        method: options.method ?? 'POST',
+        headers: options.headers ?? {},
+        setHost: false,
+      },
+      (res) => {
+        let body = ''
+        res.setEncoding('utf8')
+        res.on('data', (chunk: string) => {
+          body += chunk
+        })
+        res.on('end', () => {
+          resolve({ status: res.statusCode ?? 0, body })
+        })
+      },
+    )
+    req.on('error', reject)
+    if (options.body) req.write(options.body)
+    req.end()
+  })
+}
 /** Minimal Transport over a Unix socket for the stdio-serving daemon test. */
 class SocketTransport implements Transport {
   onclose?: () => void
@@ -370,6 +407,136 @@ describe('Yomi MCP Daemon', () => {
       server.close()
       try {
         rmSync(daemonInfoPath())
+      } catch {}
+      try {
+        rmSync(daemonLockPath())
+      } catch {}
+    }
+  })
+
+  test('daemon rejects foreign Host and Origin on /mcp and /bridge', async () => {
+    process.env.YOMI_NO_KEYCHAIN = '1'
+    process.env.YOMI_NO_UPDATE_CHECK = '1'
+
+    const { server, port } = await startDaemonServer({
+      port: 0,
+      quiet: true,
+      watchdog: false,
+    })
+    try {
+      const initBody = JSON.stringify({
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'initialize',
+        params: {
+          protocolVersion: '2026-07-28',
+          capabilities: {},
+          clientInfo: { name: 'test-client', version: '1.0' },
+        },
+      })
+      const mcpHeaders = (
+        host: string,
+        extra: Record<string, string> = {},
+      ) => ({
+        Host: host,
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        ...extra,
+      })
+
+      const mcpLocalhost = await httpCall(port, '/mcp', {
+        headers: mcpHeaders(`localhost:${port}`),
+        body: initBody,
+      })
+      expect(mcpLocalhost.status).toBe(200)
+      expect(mcpLocalhost.body).toContain('"serverInfo"')
+
+      const mcpNoOrigin = await httpCall(port, '/mcp', {
+        headers: mcpHeaders(`127.0.0.1:${port}`),
+        body: initBody,
+      })
+      expect(mcpNoOrigin.status).toBe(200)
+
+      const mcpInspector = await httpCall(port, '/mcp', {
+        headers: mcpHeaders(`127.0.0.1:${port}`, {
+          Origin: 'http://localhost:6274',
+        }),
+        body: initBody,
+      })
+      expect(mcpInspector.status).toBe(200)
+
+      const mcpBadHost = await httpCall(port, '/mcp', {
+        headers: mcpHeaders(`evil.example:${port}`),
+        body: initBody,
+      })
+      expect(mcpBadHost.status).toBe(403)
+      expect(mcpBadHost.body).toContain('Invalid Host')
+
+      const mcpBadOrigin = await httpCall(port, '/mcp', {
+        headers: mcpHeaders(`127.0.0.1:${port}`, {
+          Origin: 'https://evil.example',
+        }),
+        body: initBody,
+      })
+      expect(mcpBadOrigin.status).toBe(403)
+      expect(mcpBadOrigin.body).toContain('Invalid Origin')
+
+      const mcpMissingHost = await httpCall(port, '/mcp', {
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+        },
+        body: initBody,
+      })
+      // Node's HTTP/1.1 parser rejects a missing Host before routing.
+      expect(mcpMissingHost.status).toBe(400)
+
+      const bridgeBody = JSON.stringify({
+        command: 'desktop-inbox',
+        args: [],
+        options: {},
+      })
+      const bridgeHeaders = (
+        host: string,
+        extra: Record<string, string> = {},
+      ) => ({ Host: host, 'Content-Type': 'application/json', ...extra })
+
+      const bridgeLocal = await httpCall(port, '/bridge', {
+        headers: bridgeHeaders(`localhost:${port}`, {
+          Origin: 'http://localhost:3000',
+        }),
+        body: bridgeBody,
+      })
+      expect(bridgeLocal.status).toBe(200)
+
+      const bridgeBadHost = await httpCall(port, '/bridge', {
+        headers: bridgeHeaders(`evil.example:${port}`),
+        body: bridgeBody,
+      })
+      expect(bridgeBadHost.status).toBe(403)
+      expect(bridgeBadHost.body).toContain('Invalid Host')
+
+      const bridgeBadOrigin = await httpCall(port, '/bridge', {
+        headers: bridgeHeaders(`127.0.0.1:${port}`, {
+          Origin: 'https://evil.example',
+        }),
+        body: bridgeBody,
+      })
+      expect(bridgeBadOrigin.status).toBe(403)
+      expect(bridgeBadOrigin.body).toContain('Invalid Origin')
+
+      const bridgeMissingHost = await httpCall(port, '/bridge', {
+        headers: { 'Content-Type': 'application/json' },
+        body: bridgeBody,
+      })
+      expect(bridgeMissingHost.status).toBe(400)
+    } finally {
+      server.close()
+      try {
+        rmSync(daemonInfoPath())
+      } catch {}
+      try {
+        rmSync(daemonSocketPath())
       } catch {}
       try {
         rmSync(daemonLockPath())

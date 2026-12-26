@@ -25,7 +25,11 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs'
-import { createServer, type Server as HttpServer } from 'node:http'
+import {
+  createServer,
+  type Server as HttpServer,
+  type IncomingMessage,
+} from 'node:http'
 import {
   createConnection,
   createServer as createNetServer,
@@ -61,6 +65,37 @@ import { NO_CREDENTIALS_MESSAGE } from './handlers/index.js'
 import { buildInstructions, createBuildServer } from './server.js'
 
 const log = createCliLogger('YomiDaemon')
+
+/** Copy Node request headers into Fetch headers without dropping Host/Origin. */
+function nodeRequestHeaders(req: IncomingMessage): Headers {
+  const headers = new Headers()
+  for (const [key, value] of Object.entries(req.headers)) {
+    if (value) {
+      headers.set(key, Array.isArray(value) ? value.join(', ') : value)
+    }
+  }
+  return headers
+}
+
+/**
+ * DNS-rebinding guard shared by the browser-reachable HTTP routes.
+ *
+ * The MCP Streamable HTTP spec requires Host validation; the desktop bridge
+ * sits on the same loopback HTTP port and can send messages, so it needs the
+ * same check. Non-browser clients send no Origin and pass; a missing Host or a
+ * foreign Host/Origin is rejected with the SDK's 403 JSON-RPC error.
+ */
+function localhostGuard(
+  method: string | undefined,
+  url: string,
+  headers: Headers,
+): Response | undefined {
+  const webReq = new Request(url, { method, headers })
+  return (
+    hostHeaderValidationResponse(webReq, localhostAllowedHostnames()) ??
+    originValidationResponse(webReq, localhostAllowedOrigins())
+  )
+}
 
 export const DEFAULT_DAEMON_PORT = 3333
 export const DEFAULT_DAEMON_HOST = '127.0.0.1'
@@ -748,6 +783,19 @@ async function startDaemonServerLocked(
         res.end(JSON.stringify({ error: 'loopback only' }))
         return
       }
+      const rejectedBridge = localhostGuard(
+        req.method,
+        `http://${req.headers.host || `${host}:${requestedPort}`}${req.url || '/'}`,
+        nodeRequestHeaders(req),
+      )
+      if (rejectedBridge) {
+        res.writeHead(
+          rejectedBridge.status,
+          Object.fromEntries(rejectedBridge.headers.entries()),
+        )
+        res.end(await rejectedBridge.text())
+        return
+      }
       if (req.method !== 'POST') {
         res.writeHead(405, { 'content-type': 'application/json' })
         res.end(JSON.stringify({ error: 'POST only' }))
@@ -807,11 +855,15 @@ async function startDaemonServerLocked(
 
     // Modern / Streamable HTTP & Legacy MCP endpoint
     const url = `http://${req.headers.host || `${host}:${requestedPort}`}${req.url}`
-    const headers = new Headers()
-    for (const [k, v] of Object.entries(req.headers)) {
-      if (v) {
-        headers.set(k, Array.isArray(v) ? v.join(', ') : v)
-      }
+    const headers = nodeRequestHeaders(req)
+    const rejectedMcp = localhostGuard(req.method, url, headers)
+    if (rejectedMcp) {
+      res.writeHead(
+        rejectedMcp.status,
+        Object.fromEntries(rejectedMcp.headers.entries()),
+      )
+      res.end(await rejectedMcp.text())
+      return
     }
 
     // Ensure Accept header includes text/event-stream for MCP spec compliance
@@ -835,11 +887,7 @@ async function startDaemonServerLocked(
     })
 
     try {
-      // DNS rebinding protection, required by the MCP Streamable HTTP spec.
-      const webRes =
-        hostHeaderValidationResponse(webReq, localhostAllowedHostnames()) ??
-        originValidationResponse(webReq, localhostAllowedOrigins()) ??
-        (await mcpHandler.fetch(webReq))
+      const webRes = await mcpHandler.fetch(webReq)
       res.writeHead(webRes.status, Object.fromEntries(webRes.headers.entries()))
       if (webRes.body) {
         const reader = webRes.body.getReader()
