@@ -294,7 +294,7 @@ After a successful login, Yomi stores session data locally (token, refresh token
 ---
 ## What you can do
 
-Yomi provides 51 MCP tools. Large read results use [TOON](https://github.com/toon-format/toon) to reduce tokens. Small status/write results return compact JSON. Errors are plain text.
+Yomi provides 52 MCP tools. Large read results use [TOON](https://github.com/toon-format/toon) to reduce tokens. Small status/write results return compact JSON. Errors are plain text.
 
 ### Reading
 
